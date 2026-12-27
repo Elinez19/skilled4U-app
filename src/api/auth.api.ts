@@ -1,6 +1,7 @@
 import {
   apiClient,
   clearStoredSessionToken,
+  getApiBaseUrl,
   setStoredSessionToken,
 } from "@/lib/apiClient";
 import type { AuthSessionResponse, MobileRole } from "@/types/api";
@@ -116,6 +117,29 @@ export const authApi = {
       await setStoredSessionToken(data.token);
     }
     return data;
+  },
+
+  buildGoogleOAuthUrl(params: {
+    portal: MobileRole;
+    role: "client" | "artisan";
+    callbackUrl: string;
+  }): string {
+    const url = new URL(`${getApiBaseUrl()}/auth/google`);
+    url.searchParams.set("portal", params.portal);
+    url.searchParams.set("role", params.role);
+    url.searchParams.set("callbackUrl", params.callbackUrl);
+    return url.toString();
+  },
+
+  async completeGoogleOAuthSession(token: string): Promise<AuthSessionResponse> {
+    await setStoredSessionToken(token);
+    try {
+      const session = await authApi.getMe();
+      return { ...session, token };
+    } catch (error) {
+      await clearStoredSessionToken();
+      throw error;
+    }
   },
 
   async googleAuth(payload: GoogleAuthPayload): Promise<AuthSessionResponse> {

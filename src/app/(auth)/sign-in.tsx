@@ -2,18 +2,16 @@ import { GlossyBackdrop, GlossyButton } from "@/components/motion";
 import { colors, gradients, shadows } from "@/constants/theme";
 import {
   resolvePostAuthRoute,
-  useGoogleAuthMutation,
+  useGoogleOAuth,
   useLoginMutation,
 } from "@/hooks/useAuth";
 import { useDynamicIsland } from "@/motion/DynamicIslandContext";
 import { triggerSelectionHaptic } from "@/motion/haptics";
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { makeRedirectUri, ResponseType, useAuthRequest } from "expo-auth-session";
 import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import * as WebBrowser from "expo-web-browser";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   Image,
   KeyboardAvoidingView,
@@ -30,15 +28,6 @@ import { InputField } from "../../components/InputField";
 import { OAuthButton } from "../../components/OAuthButton";
 import { images } from "../../constants/images";
 
-WebBrowser.maybeCompleteAuthSession();
-
-const GOOGLE_DISCOVERY = {
-  authorizationEndpoint: "https://accounts.google.com/o/oauth2/v2/auth",
-  tokenEndpoint: "https://oauth2.googleapis.com/token",
-  revocationEndpoint: "https://oauth2.googleapis.com/revoke",
-  userInfoEndpoint: "https://openidconnect.googleapis.com/v1/userinfo",
-};
-
 export default function SignInScreen() {
   const router = useRouter();
   const { showIsland } = useDynamicIsland();
@@ -51,67 +40,31 @@ export default function SignInScreen() {
   const [password, setPassword] = useState("");
 
   const loginMutation = useLoginMutation();
-  const googleAuthMutation = useGoogleAuthMutation();
-  const isSubmitting = loginMutation.isPending || googleAuthMutation.isPending;
+  const googleOAuth = useGoogleOAuth();
+  const isSubmitting = loginMutation.isPending || googleOAuth.isPending;
 
-  const googleClientId =
-    Platform.OS === "android"
-      ? process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID ||
-        process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ||
-        ""
-      : process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || "";
+  const handleGoogleSignIn = async () => {
+    try {
+      const result = await googleOAuth.mutateAsync({ role });
+      if (result.cancelled || !result.session) return;
 
-  const [request, response, promptAsync] = useAuthRequest(
-    {
-      clientId: googleClientId,
-      responseType: ResponseType.IdToken,
-      scopes: [
-        "openid",
-        "https://www.googleapis.com/auth/userinfo.profile",
-        "https://www.googleapis.com/auth/userinfo.email",
-      ],
-      redirectUri: makeRedirectUri({ scheme: "skilled4uapp" }),
-    },
-    GOOGLE_DISCOVERY
-  );
-
-  useEffect(() => {
-    const completeGoogle = async () => {
-      if (response?.type !== "success") return;
-      const idToken =
-        response.params?.id_token || response.authentication?.idToken;
-      if (!idToken) {
-        showIsland({
-          title: "Google Sign-In Incomplete",
-          subtitle: "No Google identity token was returned",
-          tone: "warning",
-        });
-        return;
-      }
-
-      try {
-        const session = await googleAuthMutation.mutateAsync({
-          idToken,
-          accessToken: response.authentication?.accessToken,
-          portal: role,
-          role: role === "artisan" ? "artisan" : "client",
-        });
-        showIsland({
-          title: "Welcome back!",
-          subtitle: `Signed in as ${session.user.name}`,
-          tone: "success",
-        });
-        router.replace(resolvePostAuthRoute(session) as any);
-      } catch (err) {
-        showIsland({
-          title: "Google Sign-In Failed",
-          subtitle: err instanceof Error ? err.message : "Could not sign in with Google",
-          tone: "warning",
-        });
-      }
-    };
-    completeGoogle();
-  }, [response]);
+      showIsland({
+        title: "Welcome back!",
+        subtitle: `Signed in as ${result.session.user.name}`,
+        tone: "success",
+      });
+      router.replace(resolvePostAuthRoute(result.session) as any);
+    } catch (err) {
+      showIsland({
+        title: "Google Sign-In Failed",
+        subtitle:
+          err instanceof Error
+            ? err.message
+            : "Could not sign in with Google",
+        tone: "warning",
+      });
+    }
+  };
 
   const handleSignIn = async () => {
     if (!email.trim() || !password.trim()) {
@@ -317,8 +270,8 @@ export default function SignInScreen() {
           <OAuthButton
             provider="google"
             title="Continue with Google"
-            onPress={() => promptAsync()}
-            disabled={!request}
+            onPress={handleGoogleSignIn}
+            disabled={isSubmitting}
             className="mb-6"
           />
 

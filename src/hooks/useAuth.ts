@@ -1,4 +1,7 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import * as Linking from "expo-linking";
+import * as WebBrowser from "expo-web-browser";
 import {
   authApi,
   type ArtisanOnboardingPayload,
@@ -12,6 +15,8 @@ import {
 import { queryKeys } from "@/api/queryKeys";
 import { getStoredSessionToken } from "@/lib/apiClient";
 import type { AuthSessionResponse, MobileRole } from "@/types/api";
+
+WebBrowser.maybeCompleteAuthSession();
 
 export function toMobileRole(role?: string | null): MobileRole {
   return role === "artisan" ? "artisan" : "customer";
@@ -34,10 +39,15 @@ export function resolvePostAuthRoute(
     return `/(auth)/verify-otp?email=${encodeURIComponent(user.email)}&role=${mobileRole}`;
   }
 
-  if (
-    user.onboardingStatus === "not_started" ||
-    user.onboardingStatus === "in_progress"
-  ) {
+  const needsProfileSetup =
+    mobileRole === "artisan"
+      ? user.onboardingStatus === "not_started" ||
+        (user.onboardingStatus === "in_progress" &&
+          (user.onboardingStep ?? 0) < 3)
+      : user.onboardingStatus === "not_started" ||
+        user.onboardingStatus === "in_progress";
+
+  if (needsProfileSetup) {
     return `/(auth)/profile-setup?role=${mobileRole}`;
   }
 
@@ -106,6 +116,100 @@ export function useGoogleAuthMutation() {
     mutationFn: (payload: GoogleAuthPayload) => authApi.googleAuth(payload),
     onSuccess: (data) => {
       queryClient.setQueryData(queryKeys.auth.me(), data);
+    },
+  });
+}
+
+function getQueryParam(url: string, key: string): string | null {
+  try {
+    const parsedUrl = new URL(url);
+    const val = parsedUrl.searchParams.get(key);
+    if (val) return val;
+  } catch {
+    // Fallback to expo-linking parser for custom schemes
+  }
+
+  const linked = Linking.parse(url);
+  const raw = linked.queryParams?.[key];
+  if (Array.isArray(raw)) return raw[0] ?? null;
+  return typeof raw === "string" ? raw : null;
+}
+
+function formatGoogleOAuthError(code: string, description?: string | null): string {
+  if (description) return description;
+  switch (code) {
+    case "role_mismatch":
+      return "This Google email is already registered under a different role (Client vs Artisan).";
+    case "account_suspended":
+      return "This account has been suspended. Please contact Skilled4U support.";
+    case "google_unverified_email":
+      return "Your Google account email must be verified before signing in.";
+    case "google_cancelled":
+      return "Google sign-in was cancelled.";
+    default:
+      return "Could not complete Google sign-in. Please try again.";
+  }
+}
+
+export interface GoogleOAuthResult {
+  cancelled: boolean;
+  session?: AuthSessionResponse;
+}
+
+/**
+ * Server-brokered PKCE Google OAuth via `GET /v1/auth/google` + `WebBrowser.openAuthSessionAsync`.
+ * Works in both Expo Go (`exp://`) and standalone/dev builds (`skilled4uapp://`).
+ */
+export function useGoogleOAuth() {
+  const queryClient = useQueryClient();
+
+  return useMutation<GoogleOAuthResult, Error, { role: MobileRole }>({
+    mutationFn: async ({ role }) => {
+      const callbackUrl = Linking.createURL("auth/callback");
+      const authUrl = authApi.buildGoogleOAuthUrl({
+        portal: role,
+        role: role === "artisan" ? "artisan" : "client",
+        callbackUrl,
+      });
+
+      const result = await WebBrowser.openAuthSessionAsync(authUrl, callbackUrl);
+
+      if (result.type === "cancel" || result.type === "dismiss") {
+        return { cancelled: true };
+      }
+
+      if (result.type !== "success" || !result.url) {
+        throw new Error("Google sign-in did not complete. Please try again.");
+      }
+
+      const errorCode = getQueryParam(result.url, "error");
+      if (errorCode) {
+        if (errorCode === "google_cancelled") {
+          return { cancelled: true };
+        }
+        const errorDescription = getQueryParam(result.url, "error_description");
+        throw new Error(formatGoogleOAuthError(errorCode, errorDescription));
+      }
+
+      const token = getQueryParam(result.url, "token");
+      if (!token) {
+        throw new Error("No session token was returned from Google sign-in.");
+      }
+
+      const session = await authApi.completeGoogleOAuthSession(token);
+      queryClient.setQueryData(queryKeys.auth.me(), session);
+
+      await AsyncStorage.setItem(
+        "skilled4u_user_draft",
+        JSON.stringify({
+          fullName: session.user.name,
+          email: session.user.email,
+          role: session.user.role === "artisan" ? "artisan" : "customer",
+          address: session.user.address || session.user.city || "",
+        })
+      ).catch(() => {});
+
+      return { cancelled: false, session };
     },
   });
 }

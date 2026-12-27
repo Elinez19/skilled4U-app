@@ -14,12 +14,9 @@ import { GlossyBackdrop, GlossyCard } from "../../components/motion";
 import { colors, shadows } from "../../constants/theme";
 import { useMarketplace } from "../../context/MarketplaceContext";
 import { useLogoutMutation } from "../../hooks/useAuth";
-import { tokenCache } from "../../lib/tokenCache";
 import { useDynamicIsland } from "../../motion/DynamicIslandContext";
 import { triggerLightHaptic, triggerSelectionHaptic } from "../../motion/haptics";
 import { useMotionSounds } from "../../motion/sounds";
-import { logout } from "../../services/features/customerAuth/customerAuthSlice";
-import { useAppDispatch, useAppSelector } from "../../store/hooks";
 
 const CUSTOMER_MENU_ITEMS = [
   { id: "bookings", title: "My Bookings", icon: "calendar-outline" as const },
@@ -45,7 +42,6 @@ const ARTISAN_MENU_ITEMS = [
 
 export default function AccountScreen() {
   const router = useRouter();
-  const dispatch = useAppDispatch();
   const { showIsland } = useDynamicIsland();
   const { enabled: soundsEnabled, toggle: toggleSounds } = useMotionSounds();
   const {
@@ -58,14 +54,9 @@ export default function AccountScreen() {
     userEmail,
   } = useMarketplace();
   const logoutMutation = useLogoutMutation();
-  const authUser = useAppSelector((state) => state.customerAuth.user);
 
-  const displayName =
-    liveAuthUser?.name ||
-    authUser?.fullName ||
-    `${authUser?.firstName || ""} ${authUser?.lastName || ""}`.trim() ||
-    userName;
-  const displayEmail = liveAuthUser?.email || authUser?.email || userEmail;
+  const displayName = liveAuthUser?.name || userName;
+  const displayEmail = liveAuthUser?.email || userEmail;
   const craftLabel = artisanProfile?.trade || "Master Plumber";
 
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
@@ -147,8 +138,6 @@ export default function AccountScreen() {
     } catch {
       // ignore network failure on sign-out
     }
-    dispatch(logout());
-    await tokenCache.deleteToken("userToken");
     showIsland({
       title: "Signed Out",
       subtitle: "See you next time on Skilled4U",

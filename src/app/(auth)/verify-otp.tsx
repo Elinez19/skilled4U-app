@@ -2,7 +2,7 @@ import { GlossyBackdrop, GlossyButton } from "@/components/motion";
 import { InputField } from "@/components/InputField";
 import { images } from "@/constants/images";
 import { colors, shadows } from "@/constants/theme";
-import { useVerifyOtpMutation } from "@/hooks/useAuth";
+import { resolvePostAuthRoute, useVerifyOtpMutation } from "@/hooks/useAuth";
 import { useDynamicIsland } from "@/motion/DynamicIslandContext";
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -58,29 +58,40 @@ export default function VerifyOtpScreen() {
     }
 
     try {
-      await verifyOtpMutation.mutateAsync({
+      const session = await verifyOtpMutation.mutateAsync({
         email,
         action: "verify-email",
         otp: cleanOtp,
         portal: role,
       });
 
+      const resolvedRoute = session?.user
+        ? resolvePostAuthRoute(session)
+        : `/(auth)/profile-setup?role=${role}`;
+
+      const needsProfileSetup = resolvedRoute.startsWith("/(auth)/profile-setup");
+
       showIsland({
         title: "Email Verified!",
-        subtitle:
-          role === "artisan"
+        subtitle: needsProfileSetup
+          ? role === "artisan"
             ? "Next: set up your craft & coverage area"
-            : "Next: confirm your service location",
+            : "Next: confirm your service location"
+          : "Welcome back to Skilled4U",
         tone: "success",
       });
 
-      const nextUrl = `/(auth)/profile-setup?role=${role}&fullName=${encodeURIComponent(
-        params.fullName || ""
-      )}&email=${encodeURIComponent(email)}&phoneCode=${encodeURIComponent(
-        params.phoneCode || "+234"
-      )}&phoneNumber=${encodeURIComponent(params.phoneNumber || "")}`;
+      if (needsProfileSetup) {
+        const nextUrl = `/(auth)/profile-setup?role=${role}&fullName=${encodeURIComponent(
+          params.fullName || session?.user?.name || ""
+        )}&email=${encodeURIComponent(email)}&phoneCode=${encodeURIComponent(
+          params.phoneCode || "+234"
+        )}&phoneNumber=${encodeURIComponent(params.phoneNumber || "")}`;
 
-      router.replace(nextUrl as any);
+        router.replace(nextUrl as any);
+      } else {
+        router.replace(resolvedRoute as any);
+      }
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : "Invalid or expired 6-digit code";

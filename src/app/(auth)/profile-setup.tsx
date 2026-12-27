@@ -110,8 +110,20 @@ export default function ProfileSetupScreen() {
   const [showExperienceModal, setShowExperienceModal] = useState(false);
   const [showRadiusModal, setShowRadiusModal] = useState(false);
 
-  // Hydrate account details captured on Sign Up so user never re-types them
+  // Hydrate account details from live auth session (e.g. Google OAuth) or Sign Up draft
   useEffect(() => {
+    if (authUser) {
+      if (!fullName && authUser.name) setFullName(authUser.name);
+      if (!email && authUser.email) setEmail(authUser.email);
+      if (!phoneNumber && authUser.phone) {
+        setPhoneNumber(authUser.phone.replace(/^\+234\s*/, ""));
+      }
+      if (!address && (authUser.address || authUser.city)) {
+        setAddress(authUser.address || authUser.city || "");
+      }
+      setMode(authUser.role === "artisan" ? "artisan" : "customer");
+    }
+
     const loadDraftUser = async () => {
       try {
         const raw = await AsyncStorage.getItem("skilled4u_user_draft");
@@ -127,7 +139,7 @@ export default function ProfileSetupScreen() {
       }
     };
     loadDraftUser();
-  }, []);
+  }, [authUser]);
 
   const toggleSkill = (skillId: string) => {
     setSelectedSkills((prev) =>
