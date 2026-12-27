@@ -1,11 +1,34 @@
 import "../../global.css";
+import { LiveAlertModal } from "@/components/modals/common/LiveAlertModal";
+import { GlossyBackdrop } from "@/components/motion/GlossyBackdrop";
 import { images } from "@/constants/images";
+import { colors, gradients, shadows } from "@/constants/theme";
+import { MarketplaceProvider } from "@/context/MarketplaceContext";
+import { DynamicIslandProvider, useDynamicIsland } from "@/motion/DynamicIslandContext";
+import { initMotionSounds } from "@/motion/sounds";
+import { MOTION_CURVES, MOTION_SPRINGS } from "@/motion/tokens";
+import {
+  attachAppStateFocusListener,
+  queryClient,
+} from "@/lib/queryClient";
+import { setUnauthorizedHandler } from "@/lib/apiClient";
+import { resolvePostAuthRoute, useAuthSession } from "@/hooks/useAuth";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { useFonts } from "expo-font";
-import { Stack } from "expo-router";
+import { LinearGradient } from "expo-linear-gradient";
+import { Stack, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
-import { Animated, Easing, Image, Platform, StyleSheet, Text, View } from "react-native";
+import { Image, StyleSheet, Text, View } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from "react-native-reanimated";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 import Toast from "react-native-toast-message";
 import { Provider } from "react-redux";
 import { store } from "../store/store";
@@ -17,6 +40,51 @@ if (typeof setImmediate === "undefined") {
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
+function SessionGate() {
+  const router = useRouter();
+  const segments = useSegments();
+  const { showIsland } = useDynamicIsland();
+  const hasAutoRouted = useRef(false);
+  const { data: session, isLoading } = useAuthSession();
+
+  useEffect(() => {
+    const detachFocus = attachAppStateFocusListener();
+    setUnauthorizedHandler((apiError) => {
+      queryClient.clear();
+      showIsland({
+        title:
+          apiError.code === "ACCOUNT_SUSPENDED"
+            ? "Account Suspended"
+            : "Session Expired",
+        subtitle: apiError.message,
+        tone: "warning",
+      });
+      router.replace("/(auth)/sign-in");
+    });
+
+    return () => {
+      detachFocus();
+      setUnauthorizedHandler(null);
+    };
+  }, [router, showIsland]);
+
+  // On cold start, if a valid session exists and user is sitting on the launcher screen, route them automatically
+  useEffect(() => {
+    if (isLoading || hasAutoRouted.current) return;
+    if (session?.user) {
+      hasAutoRouted.current = true;
+      const segs = segments as string[];
+      const onRootLauncher =
+        segs.length === 0 || (segs.length === 1 && segs[0] === "index");
+      if (onRootLauncher) {
+        router.replace(resolvePostAuthRoute(session) as any);
+      }
+    }
+  }, [isLoading, router, segments, session]);
+
+  return null;
+}
+
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
     "Poppins-Regular": require("../../assets/fonts/Poppins-Regular.ttf"),
@@ -26,233 +94,172 @@ export default function RootLayout() {
   });
 
   const [showCustomSplash, setShowCustomSplash] = useState(true);
-  const splashOpacity = useRef(new Animated.Value(1)).current;
-  const logoScale = useRef(new Animated.Value(0.82)).current;
-  const pulseAnim = useRef(new Animated.Value(0)).current;
-  const progressAnim = useRef(new Animated.Value(0)).current;
+
+  const splashOpacity = useSharedValue(1);
+  const emblemScale = useSharedValue(0.88);
+  const progress = useSharedValue(0.12);
 
   useEffect(() => {
-    // Entrance spring + continuous pulse + progress bar
-    Animated.parallel([
-      Animated.spring(logoScale, {
-        toValue: 1,
-        friction: 6,
-        tension: 50,
-        useNativeDriver: true,
-      }),
-      Animated.timing(progressAnim, {
-        toValue: 1,
-        duration: 1650,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: false,
-      }),
-    ]).start();
-
-    const pulseLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulseAnim, {
-          toValue: 1,
-          duration: 1100,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulseAnim, {
-          toValue: 0,
-          duration: 1100,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-        }),
-      ])
+    initMotionSounds().catch(() => {});
+    emblemScale.set(withSpring(1, MOTION_SPRINGS.bouncy));
+    progress.set(
+      withTiming(1, { duration: 1350, easing: MOTION_CURVES.easeOut })
     );
-    pulseLoop.start();
-
-    return () => pulseLoop.stop();
-  }, [logoScale, progressAnim, pulseAnim]);
+  }, [emblemScale, progress]);
 
   useEffect(() => {
     if (fontsLoaded || fontError) {
       SplashScreen.hideAsync().catch(() => {});
 
       const timer = setTimeout(() => {
-        Animated.timing(splashOpacity, {
-          toValue: 0,
-          duration: 420,
-          easing: Easing.out(Easing.quad),
-          useNativeDriver: true,
-        }).start(() => {
+        splashOpacity.set(
+          withTiming(0, { duration: 340, easing: MOTION_CURVES.easeOut })
+        );
+        setTimeout(() => {
           setShowCustomSplash(false);
-        });
-      }, 1700);
+        }, 360);
+      }, 1400);
 
       return () => clearTimeout(timer);
     }
   }, [fontsLoaded, fontError, splashOpacity]);
 
-  const ringScale = pulseAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0.96, 1.08],
-  });
+  const splashOverlayStyle = useAnimatedStyle(() => ({
+    opacity: splashOpacity.get(),
+  }));
 
-  const ringOpacity = pulseAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0.35, 0.75],
-  });
+  const emblemStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: emblemScale.get() }],
+  }));
 
-  const progressWidth = progressAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: ["12%", "100%"],
-  });
+  const progressBarStyle = useAnimatedStyle(() => ({
+    width: `${Math.round(progress.get() * 100)}%`,
+  }));
 
   if (!fontsLoaded && !fontError) {
     return null;
   }
 
   return (
-    <Provider store={store}>
-      <StatusBar style="dark" />
-      <View className="flex-1 bg-[#F4FAFF]">
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            animation: "fade_from_bottom",
-          }}
-        >
-          <Stack.Screen name="index" />
-          <Stack.Screen name="(auth)" />
-        </Stack>
+    <GestureHandlerRootView style={styles.flexRoot}>
+      <SafeAreaProvider>
+        <QueryClientProvider client={queryClient}>
+          <Provider store={store}>
+            <MarketplaceProvider>
+              <DynamicIslandProvider>
+                <SessionGate />
+                <StatusBar style="dark" />
+              <View className="flex-1 bg-[#F2F7FF]">
+              <Stack
+                screenOptions={{
+                  headerShown: false,
+                  animation: "fade_from_bottom",
+                }}
+              >
+                <Stack.Screen name="index" />
+                <Stack.Screen name="(auth)" />
+              </Stack>
 
-        {showCustomSplash ? (
-          <Animated.View
-            pointerEvents="none"
-            style={[styles.splashOverlay, { opacity: splashOpacity }]}
-          >
-            {/* Seamless Cityscape & Network Backdrop */}
-            <Image
-              source={images.onboardingBg}
-              style={styles.splashBgImage}
-              resizeMode="cover"
-            />
-
-            <View className="flex-1 items-center justify-center px-8">
-              {/* Animated Pulse Aura + Custom Skilled4U Pin Emblem */}
-              <View className="items-center justify-center mb-5">
+              {showCustomSplash ? (
                 <Animated.View
-                  style={[
-                    styles.pulseRingOuter,
-                    {
-                      transform: [{ scale: ringScale }],
-                      opacity: ringOpacity,
-                    },
-                  ]}
-                />
-                <Animated.View
-                  style={[
-                    styles.logoContainer,
-                    { transform: [{ scale: logoScale }] },
-                  ]}
+                  pointerEvents="none"
+                  style={[styles.splashOverlay, splashOverlayStyle]}
                 >
-                  <Image
-                    source={images.logoIcon}
-                    style={styles.logoImage}
-                    resizeMode="contain"
-                  />
+                  {/* Pure glossy white & blue gradient — zero background shapes */}
+                  <GlossyBackdrop variant="onboarding" />
+
+                  <View className="flex-1 items-center justify-center px-8">
+                    <Animated.View style={[styles.logoWrap, emblemStyle]}>
+                      <Image
+                        source={images.logoIcon}
+                        style={styles.logoImage}
+                        resizeMode="contain"
+                      />
+                    </Animated.View>
+
+                    <Text style={styles.wordmark}>
+                      Skilled<Text style={{ color: colors.brand.royal }}>4U</Text>
+                    </Text>
+
+                    <Text style={styles.tagline}>
+                      Skilled Hands. Closer to You.
+                    </Text>
+
+                    <View style={styles.progressTrack}>
+                      <Animated.View style={[styles.progressFill, progressBarStyle]}>
+                        <LinearGradient
+                          colors={[...gradients.glossyBlue]}
+                          start={{ x: 0, y: 0.5 }}
+                          end={{ x: 1, y: 0.5 }}
+                          style={StyleSheet.absoluteFill}
+                        />
+                      </Animated.View>
+                    </View>
+                  </View>
                 </Animated.View>
-              </View>
+              ) : null}
 
-              {/* Brand Name Wordmark */}
-              <Text
-                className="w-full text-center text-[36px] text-[#003B73] mb-1.5"
-                style={{ fontFamily: "Poppins-Bold", lineHeight: 44 }}
-              >
-                Skilled<Text className="text-[#00A8E8]">4U</Text>
-              </Text>
-
-              <Text
-                className="w-full text-[14px] text-[#4A6F96] text-center mb-8"
-                style={{ fontFamily: "Poppins-Medium" }}
-              >
-                Skilled Hands. Closer to You.
-              </Text>
-
-              {/* Smooth Loading Progress Pill */}
-              <View className="w-44 h-1.5 rounded-full bg-[#D6ECFA] overflow-hidden">
-                <Animated.View
-                  style={[styles.progressBarFill, { width: progressWidth }]}
-                />
-              </View>
+              <LiveAlertModal />
+              <Toast />
             </View>
-
-            {/* Bottom Trust Tag */}
-            <View className="pb-10 items-center">
-              <Text
-                className="text-[12px] text-[#5B7C99]"
-                style={{ fontFamily: "Poppins-Regular" }}
-              >
-                Verified Local Professionals • Real-Time Tracking
-              </Text>
-            </View>
-          </Animated.View>
-        ) : null}
-
-        <Toast />
-      </View>
-    </Provider>
+            </DynamicIslandProvider>
+          </MarketplaceProvider>
+        </Provider>
+        </QueryClientProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }
 
 const styles = StyleSheet.create({
+  flexRoot: {
+    flex: 1,
+  },
   splashOverlay: {
     position: "absolute",
     top: 0,
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: "#F4FAFF",
     zIndex: 999,
   },
-  splashBgImage: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    width: "100%",
-    height: "100%",
-    opacity: 0.65,
-  },
-  pulseRingOuter: {
-    position: "absolute",
-    width: 176,
-    height: 176,
-    borderRadius: 88,
-    backgroundColor: "rgba(0, 168, 232, 0.12)",
-    borderWidth: 1.5,
-    borderColor: "rgba(0, 168, 232, 0.28)",
-  },
-  logoContainer: {
-    width: 142,
-    height: 142,
+  logoWrap: {
+    width: 132,
+    height: 132,
     alignItems: "center",
     justifyContent: "center",
-    ...Platform.select({
-      ios: {
-        shadowColor: "#0088CC",
-        shadowOffset: { width: 0, height: 10 },
-        shadowOpacity: 0.28,
-        shadowRadius: 18,
-      },
-      android: {
-        elevation: 8,
-      },
-    }),
+    marginBottom: 16,
+    ...shadows.blueGlow,
   },
   logoImage: {
-    width: 136,
-    height: 136,
+    width: 124,
+    height: 124,
   },
-  progressBarFill: {
+  wordmark: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 36,
+    lineHeight: 44,
+    color: colors.brand.ink,
+    textAlign: "center",
+  },
+  tagline: {
+    fontFamily: "Poppins-Medium",
+    fontSize: 14,
+    color: colors.brand.slate,
+    textAlign: "center",
+    marginTop: 2,
+    marginBottom: 28,
+  },
+  progressTrack: {
+    width: 160,
+    height: 5,
+    borderRadius: 999,
+    backgroundColor: "rgba(22, 100, 246, 0.16)",
+    overflow: "hidden",
+  },
+  progressFill: {
     height: "100%",
     borderRadius: 999,
-    backgroundColor: "#00A8E8",
+    overflow: "hidden",
   },
 });

@@ -14,10 +14,10 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import Toast from "react-native-toast-message";
-import { images } from "../constants/images";
+import { GlossyBackdrop, SlideToConfirm } from "../components/motion";
 import { ARTISANS } from "../data/artisans";
 import { BookingCalendar } from "../components/ui/BookingCalendar";
+import { useDynamicIsland } from "../motion/DynamicIslandContext";
 
 const TIME_SLOTS = [
   "9:00 AM",
@@ -31,6 +31,7 @@ const TIME_SLOTS = [
 ];
 
 export default function BookServiceScreen() {
+  const { showIsland } = useDynamicIsland();
   const params = useLocalSearchParams<{
     artisanId?: string;
     artisanName?: string;
@@ -99,10 +100,10 @@ export default function BookServiceScreen() {
       setIsSubmitting(false);
     }
 
-    Toast.show({
-      type: "success",
-      text1: "Booking Confirmed!",
-      text2: `${matchedArtisan.name} is scheduled for ${formattedDate} at ${selectedTime}.`,
+    showIsland({
+      title: "Booking Confirmed!",
+      subtitle: `${matchedArtisan.name} • ${formattedDate} ${selectedTime}`,
+      tone: "success",
     });
 
     router.replace("/(tabs)/jobs?view=tracking");
@@ -110,11 +111,7 @@ export default function BookServiceScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
-      <Image
-        source={images.onboardingBg}
-        style={styles.bgOverlay}
-        resizeMode="cover"
-      />
+      <GlossyBackdrop variant="app" />
 
       <KeyboardAvoidingView
         style={{ flex: 1 }}
@@ -301,20 +298,13 @@ export default function BookServiceScreen() {
               {matchedArtisan.hourlyRate || "₦15,000"}
             </Text>
 
-            <TouchableOpacity
-              activeOpacity={0.85}
-              disabled={isSubmitting}
-              onPress={handleConfirmBooking}
-              style={styles.confirmBtnShadow}
-              className="w-full bg-primary py-3.5 rounded-full items-center"
-            >
-              <Text
-                className="text-[15px] text-white"
-                style={{ fontFamily: "Poppins-SemiBold" }}
-              >
-                {isSubmitting ? "Confirming..." : "Confirm Booking"}
-              </Text>
-            </TouchableOpacity>
+            <SlideToConfirm
+              label="Slide to confirm booking"
+              loadingLabel="Confirming..."
+              status={isSubmitting ? "loading" : "idle"}
+              onConfirm={handleConfirmBooking}
+              variant="blue"
+            />
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -325,17 +315,7 @@ export default function BookServiceScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#F4FAFF",
-  },
-  bgOverlay: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    width: "100%",
-    height: "100%",
-    opacity: 0.65,
+    backgroundColor: "#EDF5FF",
   },
   scrollContent: {
     paddingHorizontal: 20,
@@ -347,26 +327,13 @@ const styles = StyleSheet.create({
   cardShadow: {
     ...Platform.select({
       ios: {
-        shadowColor: "#003B73",
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.06,
-        shadowRadius: 10,
-      },
-      android: {
-        elevation: 2,
-      },
-    }),
-  },
-  confirmBtnShadow: {
-    ...Platform.select({
-      ios: {
-        shadowColor: "#0088CC",
+        shadowColor: "#1664F6",
         shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.28,
-        shadowRadius: 10,
+        shadowOpacity: 0.08,
+        shadowRadius: 14,
       },
       android: {
-        elevation: 4,
+        elevation: 3,
       },
     }),
   },

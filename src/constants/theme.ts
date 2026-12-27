@@ -1,31 +1,149 @@
-// Design tokens — mirrors the Skilled4U design system defined in global.css.
-// Use these constants with StyleSheet or runtime styles where NativeWind
-// className is not supported (see AGENTS.md Style Exception Rules).
+// Strict Pure Blue & White Glossy Design System for Skilled4U
+// Zero greens, reds, yellows, oranges, or purples — 100% cohesive blue & white hierarchy.
+
+import { Platform } from "react-native";
 
 export const colors = {
-  primary: {
-    purple: "#00A8E8",
-    deepPurple: "#003B73",
-    blue: "#00B4E6",
-    green: "#10B981",
-    sky: "#E6F7FF",
-    navy: "#003B73",
-    border: "#D6ECFA",
+  brand: {
+    royal: "#1664F6",
+    azure: "#2E8BFF",
+    deepBlue: "#0B4CD6",
+    cobalt: "#083AA8",
+    sky: "#2E8BFF",
+    skyLight: "#38C4FF",
+    midnight: "#083AA8", // Kept as alias mapped to Deep Cobalt Blue
+    midnightSoft: "#0B4CD6",
+    ink: "#0A2558",
+    slate: "#4A6D9E",
+    muted: "#7C9BC7",
+    iceSurface: "#F4F9FF",
+    iceTint: "#EDF5FF",
+    iceBorder: "#D8E8FF",
+    iceBorderStrong: "#B8D8FF",
+    white: "#FFFFFF",
+    glassWhite: "rgba(255, 255, 255, 0.94)",
+    glassSpecular: "rgba(255, 255, 255, 0.78)",
   },
+  // Legacy keys mapped strictly into pure blue & white
+  primary: {
+    purple: "#1664F6",
+    deepPurple: "#0A2558",
+    blue: "#2E8BFF",
+    green: "#1664F6",
+    sky: "#EDF5FF",
+    navy: "#0A2558",
+    border: "#D8E8FF",
+  },
+  // Pure Blue & White semantic hierarchy
   semantic: {
-    success: "#10B981",
-    warning: "#F59E0B",
-    streak: "#FF8A00",
-    error: "#EF4444",
-    info: "#3B82F6",
+    success: "#1664F6",
+    successBg: "#EDF5FF",
+    successBorder: "#B8D8FF",
+    warning: "#2E8BFF",
+    warningBg: "#F4F9FF",
+    warningBorder: "#B8D8FF",
+    streak: "#38C4FF",
+    error: "#083AA8",
+    errorBg: "#DCEBFF",
+    errorBorder: "#9AC4FF",
+    info: "#1664F6",
+    infoBg: "#EDF5FF",
+    infoBorder: "#B8D8FF",
   },
   neutral: {
-    textPrimary: "#003B73",
-    textSecondary: "#5B7C99",
-    border: "#D6ECFA",
-    surface: "#F4FAFF",
+    textPrimary: "#0A2558",
+    textSecondary: "#4A6D9E",
+    border: "#D8E8FF",
+    surface: "#F4F9FF",
     background: "#FFFFFF",
   },
+} as const;
+
+export const gradients = {
+  onboardingCanvas: ["#BBD8FF", "#DCEBFF", "#F4F9FF", "#FFFFFF"] as const,
+  appCanvas: ["#E4F0FF", "#F3F8FF", "#FFFFFF"] as const,
+  glossyBlue: ["#3D98FF", "#1664F6", "#0B4CD6"] as const,
+  glossySky: ["#52CCFF", "#2E8BFF", "#1664F6"] as const,
+  glossyMidnight: ["#1D6FF2", "#0B4CD6", "#083AA8"] as const,
+  glossyWhite: ["#FFFFFF", "#F8FBFF", "#EDF5FF"] as const,
+  glossyCobalt: ["#2563EB", "#1664F6", "#083AA8"] as const,
+  glossyIce: ["#FFFFFF", "#F0F7FF", "#DCEBFF"] as const,
+  specularSheen: [
+    "rgba(255,255,255,0.48)",
+    "rgba(255,255,255,0.08)",
+    "rgba(255,255,255,0)",
+  ] as const,
+} as const;
+
+export const radius = {
+  sm: 12,
+  md: 16,
+  lg: 22,
+  xl: 28,
+  xxl: 34,
+  full: 9999,
+} as const;
+
+export const spacing = {
+  xs: 4,
+  sm: 8,
+  md: 16,
+  lg: 24,
+  xl: 32,
+  xxl: 48,
+} as const;
+
+export const shadows = {
+  card: Platform.select({
+    ios: {
+      shadowColor: "#1664F6",
+      shadowOffset: { width: 0, height: 8 },
+      shadowOpacity: 0.08,
+      shadowRadius: 18,
+    },
+    android: { elevation: 3 },
+    default: {},
+  }),
+  raised: Platform.select({
+    ios: {
+      shadowColor: "#0B4CD6",
+      shadowOffset: { width: 0, height: 12 },
+      shadowOpacity: 0.14,
+      shadowRadius: 24,
+    },
+    android: { elevation: 6 },
+    default: {},
+  }),
+  blueGlow: Platform.select({
+    ios: {
+      shadowColor: "#1664F6",
+      shadowOffset: { width: 0, height: 10 },
+      shadowOpacity: 0.26,
+      shadowRadius: 20,
+    },
+    android: { elevation: 8 },
+    default: {},
+  }),
+  midnight: Platform.select({
+    ios: {
+      shadowColor: "#083AA8",
+      shadowOffset: { width: 0, height: 10 },
+      shadowOpacity: 0.24,
+      shadowRadius: 18,
+    },
+    android: { elevation: 6 },
+    default: {},
+  }),
+  floatingBar: Platform.select({
+    ios: {
+      shadowColor: "#0B4CD6",
+      shadowOffset: { width: 0, height: 10 },
+      shadowOpacity: 0.12,
+      shadowRadius: 22,
+    },
+    android: { elevation: 10 },
+    default: {},
+  }),
 } as const;
 
 export const fontFamily = {
@@ -36,6 +154,7 @@ export const fontFamily = {
 } as const;
 
 export const fontSize = {
+  hero: 42,
   h1: 32,
   h2: 24,
   h3: 20,
@@ -47,14 +166,15 @@ export const fontSize = {
 } as const;
 
 export const lineHeight = {
-  h1: 38,  // 32 × 1.2
-  h2: 31,  // 24 × 1.3
-  h3: 26,  // 20 × 1.3
-  h4: 22,  // 16 × 1.4
-  bodyLg: 26, // 16 × 1.6
-  bodyMd: 22, // 14 × 1.6
-  bodySm: 21, // 13 × 1.6
-  caption: 15, // 11 × 1.4
+  hero: 48,
+  h1: 38,
+  h2: 31,
+  h3: 26,
+  h4: 22,
+  bodyLg: 26,
+  bodyMd: 22,
+  bodySm: 21,
+  caption: 15,
 } as const;
 
 export const fontWeight = {
@@ -64,62 +184,61 @@ export const fontWeight = {
   bold: "700",
 } as const;
 
-// Pre-composed text styles for use with StyleSheet.create()
 export const textStyles = {
   h1: {
     fontFamily: fontFamily.bold,
     fontSize: fontSize.h1,
     fontWeight: fontWeight.bold,
     lineHeight: lineHeight.h1,
-    color: colors.neutral.textPrimary,
+    color: colors.brand.ink,
   },
   h2: {
     fontFamily: fontFamily.semiBold,
     fontSize: fontSize.h2,
     fontWeight: fontWeight.semiBold,
     lineHeight: lineHeight.h2,
-    color: colors.neutral.textPrimary,
+    color: colors.brand.ink,
   },
   h3: {
     fontFamily: fontFamily.semiBold,
     fontSize: fontSize.h3,
     fontWeight: fontWeight.semiBold,
     lineHeight: lineHeight.h3,
-    color: colors.neutral.textPrimary,
+    color: colors.brand.ink,
   },
   h4: {
     fontFamily: fontFamily.medium,
     fontSize: fontSize.h4,
     fontWeight: fontWeight.medium,
     lineHeight: lineHeight.h4,
-    color: colors.neutral.textPrimary,
+    color: colors.brand.ink,
   },
   bodyLg: {
     fontFamily: fontFamily.regular,
     fontSize: fontSize.bodyLg,
     fontWeight: fontWeight.regular,
     lineHeight: lineHeight.bodyLg,
-    color: colors.neutral.textPrimary,
+    color: colors.brand.ink,
   },
   bodyMd: {
     fontFamily: fontFamily.regular,
     fontSize: fontSize.bodyMd,
     fontWeight: fontWeight.regular,
     lineHeight: lineHeight.bodyMd,
-    color: colors.neutral.textPrimary,
+    color: colors.brand.ink,
   },
   bodySm: {
     fontFamily: fontFamily.regular,
     fontSize: fontSize.bodySm,
     fontWeight: fontWeight.regular,
     lineHeight: lineHeight.bodySm,
-    color: colors.neutral.textPrimary,
+    color: colors.brand.slate,
   },
   caption: {
     fontFamily: fontFamily.regular,
     fontSize: fontSize.caption,
     fontWeight: fontWeight.regular,
     lineHeight: lineHeight.caption,
-    color: colors.neutral.textSecondary,
+    color: colors.brand.slate,
   },
 } as const;

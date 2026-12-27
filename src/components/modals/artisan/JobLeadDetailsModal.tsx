@@ -9,6 +9,7 @@ import {
 } from "react-native";
 import { ArtisanJobRequest } from "../../../data/artisans";
 import { BaseBottomSheet } from "../common/BaseBottomSheet";
+import { GlossyButton } from "../../motion/GlossyButton";
 
 interface JobLeadDetailsModalProps {
   visible: boolean;
@@ -100,7 +101,7 @@ export function JobLeadDetailsModal({
               {job.client.name}
             </Text>
             <View className="flex-row items-center">
-              <Ionicons name="star" size={13} color="#F59E0B" />
+              <Ionicons name="star" size={13} color="#1664F6" />
               <Text
                 className="text-[12px] text-[#003B73] ml-1"
                 style={{ fontFamily: "Poppins-Bold" }}
@@ -168,34 +169,24 @@ export function JobLeadDetailsModal({
       </View>
 
       {/* Action Buttons */}
-      <View className="flex-row items-center space-x-3">
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={() => onRequestCustomQuote(job)}
-          className="flex-1 bg-[#F0F7FC] py-3.5 rounded-full items-center border border-[#DCEFFB] mr-2"
-        >
-          <Text
-            className="text-[13.5px] text-[#003B73]"
-            style={{ fontFamily: "Poppins-SemiBold" }}
-          >
-            Custom Quote
-          </Text>
-        </TouchableOpacity>
+      <View className="flex-row items-center gap-2.5">
+        <View className="flex-1">
+          <GlossyButton
+            title="Custom Quote"
+            variant="whiteBlue"
+            size="md"
+            onPress={() => onRequestCustomQuote(job)}
+          />
+        </View>
 
-        <TouchableOpacity
-          activeOpacity={0.85}
-          onPress={() => onAcceptJob(job)}
-          className={`flex-1 py-3.5 rounded-full items-center ${
-            isApplied ? "bg-[#10B981]" : "bg-[#00A8E8]"
-          }`}
-        >
-          <Text
-            className="text-[13.5px] text-white"
-            style={{ fontFamily: "Poppins-SemiBold" }}
-          >
-            {isApplied ? "Applied ✓" : "Accept Job"}
-          </Text>
-        </TouchableOpacity>
+        <View className="flex-1">
+          <GlossyButton
+            title={isApplied ? "Applied ✓" : "Accept Job"}
+            variant="blue"
+            size="md"
+            onPress={() => onAcceptJob(job)}
+          />
+        </View>
       </View>
     </BaseBottomSheet>
   );

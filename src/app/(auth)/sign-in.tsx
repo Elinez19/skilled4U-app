@@ -1,6 +1,16 @@
+import { GlossyBackdrop, GlossyButton } from "@/components/motion";
+import { colors, gradients, shadows } from "@/constants/theme";
+import {
+  resolvePostAuthRoute,
+  useGoogleAuthMutation,
+  useLoginMutation,
+} from "@/hooks/useAuth";
+import { useDynamicIsland } from "@/motion/DynamicIslandContext";
+import { triggerSelectionHaptic } from "@/motion/haptics";
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useAuthRequest } from "expo-auth-session";
+import { makeRedirectUri, ResponseType, useAuthRequest } from "expo-auth-session";
+import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useEffect, useState } from "react";
@@ -8,6 +18,7 @@ import {
   Image,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -15,8 +26,6 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import Toast from "react-native-toast-message";
-import { Button } from "../../components/Button";
 import { InputField } from "../../components/InputField";
 import { OAuthButton } from "../../components/OAuthButton";
 import { images } from "../../constants/images";
@@ -32,6 +41,7 @@ const GOOGLE_DISCOVERY = {
 
 export default function SignInScreen() {
   const router = useRouter();
+  const { showIsland } = useDynamicIsland();
   const params = useLocalSearchParams<{ role?: string }>();
 
   const [role, setRole] = useState<"customer" | "artisan">(
@@ -39,8 +49,10 @@ export default function SignInScreen() {
   );
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [isArtisanLoading, setIsArtisanLoading] = useState(false);
-  const isLoading = false;
+
+  const loginMutation = useLoginMutation();
+  const googleAuthMutation = useGoogleAuthMutation();
+  const isSubmitting = loginMutation.isPending || googleAuthMutation.isPending;
 
   const googleClientId =
     Platform.OS === "android"
@@ -52,70 +64,109 @@ export default function SignInScreen() {
   const [request, response, promptAsync] = useAuthRequest(
     {
       clientId: googleClientId,
+      responseType: ResponseType.IdToken,
       scopes: [
         "openid",
         "https://www.googleapis.com/auth/userinfo.profile",
         "https://www.googleapis.com/auth/userinfo.email",
       ],
-      redirectUri: "https://auth.expo.io/@elinez/skilled4u-app",
+      redirectUri: makeRedirectUri({ scheme: "skilled4uapp" }),
     },
     GOOGLE_DISCOVERY
   );
 
   useEffect(() => {
-    const handleGoogleResponse = async () => {
-      if (response?.type === "success") {
-        Toast.show({
-          type: "success",
-          text1: "Google Sign In Success",
-          text2: "Welcome back to Skilled4U!",
+    const completeGoogle = async () => {
+      if (response?.type !== "success") return;
+      const idToken =
+        response.params?.id_token || response.authentication?.idToken;
+      if (!idToken) {
+        showIsland({
+          title: "Google Sign-In Incomplete",
+          subtitle: "No Google identity token was returned",
+          tone: "warning",
         });
-        // @ts-ignore
-        router.replace("/(tabs)");
+        return;
+      }
+
+      try {
+        const session = await googleAuthMutation.mutateAsync({
+          idToken,
+          accessToken: response.authentication?.accessToken,
+          portal: role,
+          role: role === "artisan" ? "artisan" : "client",
+        });
+        showIsland({
+          title: "Welcome back!",
+          subtitle: `Signed in as ${session.user.name}`,
+          tone: "success",
+        });
+        router.replace(resolvePostAuthRoute(session) as any);
+      } catch (err) {
+        showIsland({
+          title: "Google Sign-In Failed",
+          subtitle: err instanceof Error ? err.message : "Could not sign in with Google",
+          tone: "warning",
+        });
       }
     };
-    handleGoogleResponse();
+    completeGoogle();
   }, [response]);
 
   const handleSignIn = async () => {
     if (!email.trim() || !password.trim()) {
-      Toast.show({
-        type: "error",
-        text1: "Missing fields",
-        text2: "Please enter your email and password.",
+      showIsland({
+        title: "Missing fields",
+        subtitle: "Enter your email and password",
+        tone: "warning",
       });
       return;
     }
 
-    const cleanEmail = email.trim();
+    const cleanEmail = email.trim().toLowerCase();
 
     try {
-      setIsArtisanLoading(true);
+      const session = await loginMutation.mutateAsync({
+        email: cleanEmail,
+        password,
+        portal: role,
+      });
+
       await AsyncStorage.setItem(
         "skilled4u_user_draft",
         JSON.stringify({
-          fullName: cleanEmail.split("@")[0],
-          email: cleanEmail,
-          role,
+          fullName: session.user.name,
+          email: session.user.email,
+          role: session.user.role === "artisan" ? "artisan" : "customer",
+          address: session.user.address || session.user.city || "",
         })
-      );
-    } catch {
-      // ignore storage errors
-    } finally {
-      setIsArtisanLoading(false);
-    }
+      ).catch(() => {});
 
-    Toast.show({
-      type: "success",
-      text1: role === "artisan" ? "Welcome back, Artisan!" : "Welcome back!",
-      text2: "Signed in to Skilled4U.",
-    });
-    // @ts-ignore
-    router.replace("/(tabs)");
+      showIsland({
+        title:
+          session.user.role === "artisan"
+            ? "Welcome back, Pro!"
+            : "Welcome back!",
+        subtitle: `Signed in as ${session.user.name}`,
+        tone: "success",
+      });
+      router.replace(resolvePostAuthRoute(session) as any);
+    } catch (err) {
+      showIsland({
+        title: "Sign In Failed",
+        subtitle:
+          err instanceof Error
+            ? err.message
+            : "Please check your email and password",
+        tone: "warning",
+      });
+    }
   };
 
   return (
     <SafeAreaView style={styles.safeArea}>
+      <GlossyBackdrop variant="onboarding" animatedOrbs />
+
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -127,7 +178,7 @@ export default function SignInScreen() {
         >
           {/* Top Navigation & Brand Header */}
           <View className="flex-row items-center justify-between mb-6 pt-2">
-            <TouchableOpacity
+            <Pressable
               onPress={() => {
                 if (router.canGoBack()) {
                   router.back();
@@ -135,31 +186,20 @@ export default function SignInScreen() {
                   router.replace("/");
                 }
               }}
-              className="w-10 h-10 rounded-full bg-white border border-[#D6ECFA] items-center justify-center"
+              style={styles.backCircle}
             >
-              <Ionicons name="arrow-back" size={20} color="#003B73" />
-            </TouchableOpacity>
+              <Ionicons name="chevron-back" size={20} color={colors.brand.ink} />
+            </Pressable>
 
             <View className="flex-row items-center">
               <Image
                 source={images.logoIcon}
-                style={{ width: 36, height: 36 }}
+                style={{ width: 34, height: 34 }}
                 resizeMode="contain"
               />
-              <View className="flex-row items-center ml-1">
-                <Text
-                  className="text-[20px] text-[#003B73]"
-                  style={{ fontFamily: "Poppins-Bold" }}
-                >
-                  Skilled
-                </Text>
-                <Text
-                  className="text-[20px] text-[#00A8E8]"
-                  style={{ fontFamily: "Poppins-Bold" }}
-                >
-                  4U
-                </Text>
-              </View>
+              <Text style={styles.brandWordmark}>
+                Skilled<Text style={{ color: colors.brand.royal }}>4U</Text>
+              </Text>
             </View>
 
             <View className="w-10" />
@@ -167,71 +207,55 @@ export default function SignInScreen() {
 
           {/* Heading */}
           <View className="mb-5">
-            <Text
-              className="text-[28px] text-[#003B73] mb-1.5"
-              style={{ fontFamily: "Poppins-Bold", lineHeight: 35 }}
-            >
-              Welcome Back
-            </Text>
-            <Text
-              className="text-[14px] text-[#5B7C99]"
-              style={{ fontFamily: "Poppins-Regular", lineHeight: 21 }}
-            >
+            <Text style={styles.heading}>Welcome back</Text>
+            <Text style={styles.subheading}>
               {role === "artisan"
                 ? "Sign in to manage your artisan jobs, bookings, and earnings."
-                : "Sign in to book trusted local artisans or manage your services."}
+                : "Sign in to book trusted local artisans or track your active services."}
             </Text>
           </View>
 
-          {/* Role Switcher Pill */}
-          <View className="flex-row bg-[#E3F3FC] p-1.5 rounded-full mb-6 border border-[#CDE8F8]">
-            <TouchableOpacity
-              activeOpacity={0.85}
-              onPress={() => setRole("customer")}
-              className={`flex-1 flex-row items-center justify-center py-2.5 rounded-full ${
-                role === "customer" ? "bg-[#00A8E8]" : "bg-transparent"
-              }`}
-            >
-              <Ionicons
-                name="person-outline"
-                size={16}
-                color={role === "customer" ? "#FFFFFF" : "#003B73"}
-              />
-              <Text
-                className={`text-[14px] ml-1.5 ${
-                  role === "customer" ? "text-white" : "text-[#003B73]"
-                }`}
-                style={{ fontFamily: "Poppins-SemiBold" }}
-              >
-                Client
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              activeOpacity={0.85}
-              onPress={() => setRole("artisan")}
-              className={`flex-1 flex-row items-center justify-center py-2.5 rounded-full ${
-                role === "artisan" ? "bg-[#00A8E8]" : "bg-transparent"
-              }`}
-            >
-              <Ionicons
-                name="construct-outline"
-                size={16}
-                color={role === "artisan" ? "#FFFFFF" : "#003B73"}
-              />
-              <Text
-                className={`text-[14px] ml-1.5 ${
-                  role === "artisan" ? "text-white" : "text-[#003B73]"
-                }`}
-                style={{ fontFamily: "Poppins-SemiBold" }}
-              >
-                Artisan
-              </Text>
-            </TouchableOpacity>
+          {/* Glossy Segmented Role Switcher */}
+          <View style={styles.roleSwitcher}>
+            {(["customer", "artisan"] as const).map((r) => {
+              const active = role === r;
+              return (
+                <Pressable
+                  key={r}
+                  onPress={() => {
+                    triggerSelectionHaptic();
+                    setRole(r);
+                  }}
+                  style={styles.roleTab}
+                >
+                  {active ? (
+                    <LinearGradient
+                      colors={[...gradients.glossyBlue]}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={StyleSheet.absoluteFill}
+                    />
+                  ) : null}
+                  <Ionicons
+                    name={r === "customer" ? "person-outline" : "construct-outline"}
+                    size={16}
+                    color={active ? "#FFFFFF" : colors.brand.ink}
+                  />
+                  <Text
+                    style={[
+                      styles.roleTabText,
+                      { color: active ? "#FFFFFF" : colors.brand.ink },
+                    ]}
+                  >
+                    {r === "customer" ? "Client" : "Artisan"}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
 
-          {/* Form Fields */}
-          <View className="mb-6">
+          {/* Glossy White Form Card */}
+          <View style={styles.formCard}>
             <InputField
               label="Email Address"
               placeholder="e.g. elijah@example.com"
@@ -248,44 +272,46 @@ export default function SignInScreen() {
               onChangeText={setPassword}
               secureTextEntry
               leftIcon="lock-closed-outline"
+              className="mb-2"
             />
 
-            <View className="flex-row items-center justify-end mt-1">
+            <View className="flex-row items-center justify-end mb-4">
               <TouchableOpacity
                 onPress={() =>
-                  Toast.show({
-                    type: "info",
-                    text1: "Password Reset",
-                    text2: "Enter your email to receive a password reset link.",
-                  })
+                  router.push(
+                    `/(auth)/forgot-password?role=${role}&email=${encodeURIComponent(
+                      email.trim()
+                    )}` as any
+                  )
                 }
               >
                 <Text
-                  className="text-[13px] text-[#00A8E8]"
+                  className="text-[13px] text-[#1664F6]"
                   style={{ fontFamily: "Poppins-SemiBold" }}
                 >
                   Forgot Password?
                 </Text>
               </TouchableOpacity>
             </View>
+
+            <GlossyButton
+              title="Sign In"
+              variant="blue"
+              rightIcon="chevron-forward"
+              onPress={handleSignIn}
+              loading={isSubmitting}
+            />
           </View>
 
-          <Button
-            title="Sign In"
-            onPress={handleSignIn}
-            isLoading={isLoading || isArtisanLoading}
-            className="mb-6"
-          />
-
-          <View className="flex-row items-center mb-6">
-            <View className="flex-1 h-px bg-[#D6ECFA]" />
+          <View className="flex-row items-center my-5">
+            <View className="flex-1 h-px bg-[#D8E8FF]" />
             <Text
-              className="mx-4 text-[12px] text-[#5B7C99]"
+              className="mx-4 text-[12px] text-[#567299]"
               style={{ fontFamily: "Poppins-Medium" }}
             >
               OR
             </Text>
-            <View className="flex-1 h-px bg-[#D6ECFA]" />
+            <View className="flex-1 h-px bg-[#D8E8FF]" />
           </View>
 
           <OAuthButton
@@ -296,9 +322,9 @@ export default function SignInScreen() {
             className="mb-6"
           />
 
-          <View className="flex-row justify-center mt-auto mb-4">
+          <View className="flex-row justify-center mt-auto mb-2">
             <Text
-              className="text-[14px] text-[#5B7C99]"
+              className="text-[14px] text-[#567299]"
               style={{ fontFamily: "Poppins-Regular" }}
             >
               Don&apos;t have an account?{" "}
@@ -307,7 +333,7 @@ export default function SignInScreen() {
               onPress={() => router.push(`/(auth)/sign-up?role=${role}`)}
             >
               <Text
-                className="text-[14px] text-[#00A8E8]"
+                className="text-[14px] text-[#1664F6]"
                 style={{ fontFamily: "Poppins-SemiBold" }}
               >
                 Sign Up
@@ -323,11 +349,74 @@ export default function SignInScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#F4FAFF",
+    backgroundColor: "#EBF4FF",
   },
   scrollContent: {
     flexGrow: 1,
-    paddingHorizontal: 24,
+    paddingHorizontal: 22,
     paddingBottom: 24,
+  },
+  backCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "rgba(255,255,255,0.92)",
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorder,
+    alignItems: "center",
+    justifyContent: "center",
+    ...shadows.card,
+  },
+  brandWordmark: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 20,
+    color: colors.brand.ink,
+    marginLeft: 6,
+  },
+  heading: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 28,
+    lineHeight: 35,
+    color: colors.brand.ink,
+    marginBottom: 4,
+  },
+  subheading: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 14,
+    lineHeight: 21,
+    color: colors.brand.slate,
+  },
+  roleSwitcher: {
+    flexDirection: "row",
+    backgroundColor: "rgba(255,255,255,0.88)",
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorder,
+    padding: 5,
+    marginBottom: 20,
+    ...shadows.card,
+  },
+  roleTab: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 10,
+    borderRadius: 999,
+    overflow: "hidden",
+  },
+  roleTabText: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 13.5,
+    marginLeft: 6,
+  },
+  formCard: {
+    backgroundColor: "rgba(255, 255, 255, 0.94)",
+    borderRadius: 28,
+    borderCurve: "continuous",
+    borderWidth: 1.5,
+    borderColor: "#FFFFFF",
+    padding: 18,
+    ...shadows.raised,
   },
 });

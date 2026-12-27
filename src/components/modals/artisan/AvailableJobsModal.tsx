@@ -141,7 +141,7 @@ export function AvailableJobsModal({
                   </Text>
                   <View
                     className={`px-3.5 py-1 rounded-full ${
-                      isApplied ? "bg-[#10B981]" : "bg-primary"
+                      isApplied ? "bg-[#083AA8]" : "bg-[#1664F6]"
                     }`}
                   >
                     <Text

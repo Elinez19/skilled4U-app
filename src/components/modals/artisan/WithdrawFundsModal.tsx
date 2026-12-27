@@ -1,69 +1,89 @@
-import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
-import {
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
-import Toast from "react-native-toast-message";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { colors } from "../../../constants/theme";
+import { useMarketplace } from "../../../context/MarketplaceContext";
+import { useDynamicIsland } from "../../../motion/DynamicIslandContext";
+import { triggerSelectionHaptic } from "../../../motion/haptics";
+import { playMotionSound } from "../../../motion/sounds";
+import { GlossyButton } from "../../motion/GlossyButton";
+import { GlossySelectDropdown } from "../../motion/GlossyDropdownAction";
 import { BaseBottomSheet } from "../common/BaseBottomSheet";
 
 interface WithdrawFundsModalProps {
   visible: boolean;
   availableBalance?: number;
   onClose: () => void;
-  onSuccessWithdrawal?: (amount: number) => void;
+  onSuccessWithdrawal: (amount: number, bankName: string) => void;
 }
 
-const PERCENTAGES = [0.25, 0.5, 0.75, 1.0];
+const PRESET_AMOUNTS = [10000, 25000, 50000];
+
+const BANK_OPTIONS = [
+  {
+    id: "GTBank •••• 4821",
+    label: "Guaranty Trust Bank (GTB)",
+    subtitle: "0129344821 • Emeka Okafor",
+    icon: "business-outline" as const,
+  },
+  {
+    id: "Kuda •••• 3441",
+    label: "Kuda Microfinance Bank",
+    subtitle: "2019883441 • Emeka Okafor",
+    icon: "card-outline" as const,
+  },
+  {
+    id: "Access Bank •••• 9910",
+    label: "Access Bank PLC",
+    subtitle: "0694419910 • Emeka Okafor",
+    icon: "wallet-outline" as const,
+  },
+];
+
+const SPEED_OPTIONS = [
+  {
+    id: "instant",
+    label: "Instant Transfer (₦50 fee)",
+    subtitle: "Arrives in under 60 seconds",
+    icon: "flash-outline" as const,
+  },
+  {
+    id: "standard",
+    label: "Standard Bank Payout (Free)",
+    subtitle: "Settles within 24 hours",
+    icon: "time-outline" as const,
+  },
+];
 
 export function WithdrawFundsModal({
   visible,
-  availableBalance = 148500,
+  availableBalance,
   onClose,
   onSuccessWithdrawal,
 }: WithdrawFundsModalProps) {
-  const [amountStr, setAmountStr] = useState("50000");
-  const [selectedBank, setSelectedBank] = useState("gtb");
+  const { artisanBalance, withdrawArtisanWallet } = useMarketplace();
+  const { showIsland } = useDynamicIsland();
 
-  const amountNum = parseInt(amountStr, 10) || 0;
-  const transferFee = 50;
-  const netPayout = Math.max(0, amountNum - transferFee);
+  const liveBalance = availableBalance ?? artisanBalance;
+  const [amountStr, setAmountStr] = useState("25000");
+  const [selectedBank, setSelectedBank] = useState(BANK_OPTIONS[0].id);
+  const [speed, setSpeed] = useState("instant");
 
-  const handleSetPercent = (pct: number) => {
-    const val = Math.floor(availableBalance * pct);
-    setAmountStr(val.toString());
-  };
+  const amountNum = parseInt(amountStr.replace(/[^0-9]/g, ""), 10) || 0;
+  const fee = speed === "instant" ? 50 : 0;
+  const netPayout = Math.max(0, amountNum - fee);
 
   const handleWithdraw = () => {
-    if (amountNum < 1000) {
-      Toast.show({
-        type: "error",
-        text1: "Minimum Withdrawal",
-        text2: "The minimum withdrawal amount is ₦1,000.",
+    if (amountNum < 1000 || amountNum > liveBalance) {
+      showIsland({
+        title: "Invalid Amount",
+        subtitle: `Enter between ₦1,000 and ₦${liveBalance.toLocaleString()}`,
+        tone: "warning",
       });
       return;
     }
 
-    if (amountNum > availableBalance) {
-      Toast.show({
-        type: "error",
-        text1: "Insufficient Balance",
-        text2: "You cannot withdraw more than your available balance.",
-      });
-      return;
-    }
-
-    Toast.show({
-      type: "success",
-      text1: "Withdrawal Initiated! 💳",
-      text2: `₦${netPayout.toLocaleString()} is being sent to your bank account.`,
-    });
-
-    if (onSuccessWithdrawal) {
-      onSuccessWithdrawal(amountNum);
-    }
+    withdrawArtisanWallet(amountNum, selectedBank);
+    onSuccessWithdrawal(amountNum, selectedBank);
     onClose();
   };
 
@@ -71,202 +91,171 @@ export function WithdrawFundsModal({
     <BaseBottomSheet
       visible={visible}
       onClose={onClose}
-      title="Withdraw Funds"
-      subtitle="Transfer earnings to your bank account"
+      title="Withdraw Earnings"
+      subtitle={`Available: ₦${liveBalance.toLocaleString()}`}
       scrollable
       maxHeight="88%"
     >
-      {/* Available Balance Box */}
-      <View className="bg-[#E6F7FF] border border-[#B8E2F8] p-4 rounded-2xl mb-4 flex-row items-center justify-between">
-        <View>
-          <Text
-            className="text-[12px] text-[#00A8E8]"
-            style={{ fontFamily: "Poppins-SemiBold" }}
-          >
-            AVAILABLE BALANCE
-          </Text>
-          <Text
-            className="text-[22px] text-[#003B73]"
-            style={{ fontFamily: "Poppins-Bold" }}
-          >
-            ₦{availableBalance.toLocaleString()}
-          </Text>
-        </View>
-        <View className="w-10 h-10 rounded-full bg-[#00A8E8]/15 items-center justify-center">
-          <Ionicons name="wallet-outline" size={20} color="#00A8E8" />
-        </View>
-      </View>
-
       {/* Amount Input */}
-      <Text
-        className="text-[13px] text-[#003B73] mb-1.5"
-        style={{ fontFamily: "Poppins-SemiBold" }}
-      >
-        Withdrawal Amount (₦)
-      </Text>
-      <View className="flex-row items-center bg-[#F8FCFF] border border-[#D6ECFA] rounded-2xl px-3.5 py-2.5 mb-2.5">
-        <Text
-          className="text-[16px] text-[#00A8E8] mr-2"
-          style={{ fontFamily: "Poppins-Bold" }}
-        >
-          ₦
-        </Text>
+      <Text style={styles.label}>Withdrawal Amount (₦)</Text>
+      <View style={styles.amountBox}>
+        <Text style={styles.currencySign}>₦</Text>
         <TextInput
           value={amountStr}
-          onChangeText={setAmountStr}
+          onChangeText={(t) => setAmountStr(t.replace(/[^0-9]/g, ""))}
           keyboardType="numeric"
           placeholder="0"
-          placeholderTextColor="#8AA8C4"
-          className="flex-1 text-[16px] text-[#003B73]"
-          style={{ fontFamily: "Poppins-Bold" }}
+          placeholderTextColor="#7C9BC7"
+          style={styles.amountInput}
         />
       </View>
 
-      {/* Percentage Shortcut Buttons */}
-      <View className="flex-row mb-4">
-        {PERCENTAGES.map((pct) => (
-          <TouchableOpacity
-            key={pct}
-            activeOpacity={0.8}
-            onPress={() => handleSetPercent(pct)}
-            className="flex-1 py-1.5 rounded-xl bg-[#F0F7FC] border border-[#DCEFFB] items-center mr-2"
+      {/* Preset Chips */}
+      <View className="flex-row gap-2 mb-4">
+        {PRESET_AMOUNTS.map((amt) => (
+          <Pressable
+            key={amt}
+            onPress={() => {
+              triggerSelectionHaptic();
+              playMotionSound("tick");
+              setAmountStr(String(amt));
+            }}
+            style={styles.presetPill}
           >
-            <Text
-              className="text-[11.5px] text-[#003B73]"
-              style={{ fontFamily: "Poppins-SemiBold" }}
-            >
-              {pct === 1.0 ? "MAX" : `${pct * 100}%`}
-            </Text>
-          </TouchableOpacity>
+            <Text style={styles.presetText}>₦{(amt / 1000).toFixed(0)}k</Text>
+          </Pressable>
         ))}
-      </View>
-
-      {/* Destination Bank Account */}
-      <Text
-        className="text-[13px] text-[#003B73] mb-2"
-        style={{ fontFamily: "Poppins-SemiBold" }}
-      >
-        Destination Bank
-      </Text>
-
-      <TouchableOpacity
-        activeOpacity={0.8}
-        onPress={() => setSelectedBank("gtb")}
-        className={`flex-row items-center justify-between p-3.5 rounded-2xl mb-2.5 border ${
-          selectedBank === "gtb"
-            ? "bg-[#EBF7FF] border-[#00A8E8]"
-            : "bg-white border-[#E2EEF8]"
-        }`}
-      >
-        <View className="flex-row items-center flex-1 mr-2">
-          <View className="w-9 h-9 rounded-xl bg-[#E6F7FF] items-center justify-center mr-3">
-            <Ionicons name="business-outline" size={18} color="#00A8E8" />
-          </View>
-          <View className="flex-1">
-            <Text
-              className="text-[13.5px] text-[#003B73]"
-              style={{ fontFamily: "Poppins-SemiBold" }}
-            >
-              Guaranty Trust Bank (GTB)
-            </Text>
-            <Text
-              className="text-[11.5px] text-[#5B7C99]"
-              style={{ fontFamily: "Poppins-Regular" }}
-            >
-              0123456789 • Emeka Okafor
-            </Text>
-          </View>
-        </View>
-        <Ionicons
-          name={selectedBank === "gtb" ? "checkmark-circle" : "ellipse-outline"}
-          size={20}
-          color="#00A8E8"
-        />
-      </TouchableOpacity>
-
-      <TouchableOpacity
-        activeOpacity={0.8}
-        onPress={() => setSelectedBank("kuda")}
-        className={`flex-row items-center justify-between p-3.5 rounded-2xl mb-4 border ${
-          selectedBank === "kuda"
-            ? "bg-[#EBF7FF] border-[#00A8E8]"
-            : "bg-white border-[#E2EEF8]"
-        }`}
-      >
-        <View className="flex-row items-center flex-1 mr-2">
-          <View className="w-9 h-9 rounded-xl bg-[#F0F7FC] items-center justify-center mr-3">
-            <Ionicons name="card-outline" size={18} color="#003B73" />
-          </View>
-          <View className="flex-1">
-            <Text
-              className="text-[13.5px] text-[#003B73]"
-              style={{ fontFamily: "Poppins-SemiBold" }}
-            >
-              Kuda Microfinance Bank
-            </Text>
-            <Text
-              className="text-[11.5px] text-[#5B7C99]"
-              style={{ fontFamily: "Poppins-Regular" }}
-            >
-              2019883441 • Emeka Okafor
-            </Text>
-          </View>
-        </View>
-        <Ionicons
-          name={
-            selectedBank === "kuda" ? "checkmark-circle" : "ellipse-outline"
-          }
-          size={20}
-          color="#00A8E8"
-        />
-      </TouchableOpacity>
-
-      {/* Payout Summary */}
-      <View className="bg-[#FAFDFE] border border-[#E6F3FC] rounded-2xl p-3 mb-5">
-        <View className="flex-row justify-between mb-1">
-          <Text
-            className="text-[12px] text-[#5B7C99]"
-            style={{ fontFamily: "Poppins-Regular" }}
-          >
-            Processing Fee
-          </Text>
-          <Text
-            className="text-[12px] text-[#003B73]"
-            style={{ fontFamily: "Poppins-Medium" }}
-          >
-            ₦{transferFee}
-          </Text>
-        </View>
-        <View className="flex-row justify-between">
-          <Text
-            className="text-[13px] text-[#003B73]"
-            style={{ fontFamily: "Poppins-Bold" }}
-          >
-            Net Bank Payout
-          </Text>
-          <Text
-            className="text-[14px] text-[#10B981]"
-            style={{ fontFamily: "Poppins-Bold" }}
-          >
-            ₦{netPayout.toLocaleString()}
-          </Text>
-        </View>
-      </View>
-
-      {/* Withdraw Button */}
-      <TouchableOpacity
-        activeOpacity={0.85}
-        onPress={handleWithdraw}
-        className="w-full bg-[#00A8E8] py-3.5 rounded-full items-center shadow-sm"
-      >
-        <Text
-          className="text-[14.5px] text-white"
-          style={{ fontFamily: "Poppins-SemiBold" }}
+        <Pressable
+          onPress={() => {
+            triggerSelectionHaptic();
+            playMotionSound("tick");
+            setAmountStr(String(liveBalance));
+          }}
+          style={[styles.presetPill, styles.presetMax]}
         >
-          Confirm Withdrawal
-        </Text>
-      </TouchableOpacity>
+          <Text style={[styles.presetText, { color: "#FFFFFF" }]}>Max</Text>
+        </Pressable>
+      </View>
+
+      {/* Dropdown 1: Bank Account */}
+      <GlossySelectDropdown
+        label="Destination Bank Account"
+        selectedId={selectedBank}
+        onSelect={setSelectedBank}
+        options={BANK_OPTIONS}
+      />
+
+      {/* Dropdown 2: Payout Speed */}
+      <GlossySelectDropdown
+        label="Payout Speed"
+        selectedId={speed}
+        onSelect={setSpeed}
+        options={SPEED_OPTIONS}
+      />
+
+      {/* Net Summary */}
+      <View style={styles.summaryCard}>
+        <View style={styles.summaryRow}>
+          <Text style={styles.summaryMuted}>Processing Fee</Text>
+          <Text style={styles.summaryVal}>₦{fee}</Text>
+        </View>
+        <View style={styles.summaryRow}>
+          <Text style={styles.summaryBold}>Net Bank Payout</Text>
+          <Text style={styles.summaryBlue}>₦{netPayout.toLocaleString()}</Text>
+        </View>
+      </View>
+
+      <GlossyButton
+        title="Confirm Withdrawal"
+        variant="blue"
+        size="md"
+        rightIcon="arrow-forward"
+        onPress={handleWithdraw}
+      />
     </BaseBottomSheet>
   );
 }
 
+const styles = StyleSheet.create({
+  label: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 13,
+    color: colors.brand.ink,
+    marginBottom: 7,
+  },
+  amountBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#F6FAFF",
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorderStrong,
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    height: 58,
+    marginBottom: 10,
+  },
+  currencySign: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 24,
+    color: colors.brand.royal,
+    marginRight: 6,
+  },
+  amountInput: {
+    flex: 1,
+    fontFamily: "Poppins-Bold",
+    fontSize: 24,
+    color: colors.brand.ink,
+  },
+  presetPill: {
+    flex: 1,
+    backgroundColor: colors.brand.iceTint,
+    borderWidth: 1,
+    borderColor: colors.brand.iceBorder,
+    borderRadius: 14,
+    paddingVertical: 8,
+    alignItems: "center",
+  },
+  presetMax: {
+    backgroundColor: colors.brand.royal,
+    borderColor: colors.brand.royal,
+  },
+  presetText: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 12,
+    color: colors.brand.royal,
+  },
+  summaryCard: {
+    backgroundColor: "#F6FAFF",
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorder,
+    padding: 14,
+    marginBottom: 16,
+    gap: 6,
+  },
+  summaryRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  summaryMuted: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 12.5,
+    color: colors.brand.slate,
+  },
+  summaryVal: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 12.5,
+    color: colors.brand.ink,
+  },
+  summaryBold: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 13.5,
+    color: colors.brand.ink,
+  },
+  summaryBlue: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 16,
+    color: colors.brand.royal,
+  },
+});

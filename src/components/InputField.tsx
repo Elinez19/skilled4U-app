@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useState } from "react";
-import { Text, TextInput, TextInputProps, TouchableOpacity, View } from "react-native";
+import { StyleSheet, Text, TextInput, TextInputProps, TouchableOpacity, View } from "react-native";
+import { colors, shadows } from "../constants/theme";
 
 interface InputFieldProps extends TextInputProps {
   label?: string;
@@ -25,7 +26,7 @@ export function InputField({
     <View className={`w-full mb-4 ${className || ""}`}>
       {label ? (
         <Text
-          className="text-[14px] text-[#003B73] mb-1.5"
+          className="text-[13.5px] text-[#071A38] mb-1.5"
           style={{ fontFamily: "Poppins-SemiBold" }}
         >
           {label}
@@ -33,34 +34,35 @@ export function InputField({
       ) : null}
 
       <View
-        className={`flex-row items-center border rounded-2xl bg-white px-4 h-14 ${
+        style={[styles.inputShell, isFocused && styles.inputShellFocused]}
+        className={`flex-row items-center border rounded-2xl px-4 h-14 ${
           error
-            ? "border-error bg-red-50/20"
+            ? "border-[#083AA8] bg-[#EDF5FF]"
             : isFocused
-              ? "border-[#00A8E8] bg-[#F8FDFF]"
-              : "border-[#D0E8F8]"
+              ? "border-[#1664F6] bg-white"
+              : "border-[#D8E8FF] bg-white/95"
         }`}
       >
         {leftIcon ? (
           <Ionicons
             name={leftIcon}
             size={20}
-            color={isFocused ? "#00A8E8" : "#6889A8"}
+            color={isFocused ? colors.brand.royal : colors.brand.slate}
             style={{ marginRight: 10 }}
           />
         ) : null}
 
         <TextInput
-          className="flex-1 text-[15px] text-[#003B73] h-full"
+          className="flex-1 text-[15px] text-[#071A38] h-full"
           style={{ fontFamily: "Poppins-Regular" }}
-          placeholderTextColor="#7A9BB8"
+          placeholderTextColor="#89A3C4"
           secureTextEntry={isPassword && !isPasswordVisible}
           onFocus={() => setIsFocused(true)}
           onBlur={() => setIsFocused(false)}
           {...props}
         />
 
-        {isPassword && (
+        {isPassword ? (
           <TouchableOpacity
             onPress={() => setIsPasswordVisible(!isPasswordVisible)}
             className="ml-2 p-1.5"
@@ -68,13 +70,22 @@ export function InputField({
             <Ionicons
               name={isPasswordVisible ? "eye-off-outline" : "eye-outline"}
               size={20}
-              color="#6889A8"
+              color={colors.brand.slate}
             />
           </TouchableOpacity>
-        )}
+        ) : null}
       </View>
 
       {error ? <Text className="text-error body-sm mt-1">{error}</Text> : null}
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  inputShell: {
+    ...shadows.card,
+  },
+  inputShellFocused: {
+    ...shadows.raised,
+  },
+});

@@ -10,11 +10,14 @@ export default {
     ios: {
       supportsTablet: true,
       bundleIdentifier: "com.elinez.skilled4uapp",
+      infoPlist: {
+        CADisableMinimumFrameDurationOnPhone: true,
+      },
     },
     android: {
       package: "com.elinez.skilled4uapp",
       adaptiveIcon: {
-        backgroundColor: "#F4FAFF",
+        backgroundColor: "#EDF5FF",
         foregroundImage: "./assets/images/icon.png",
       },
       predictiveBackGestureEnabled: false,
@@ -43,6 +46,7 @@ export default {
         }
       ],
       "expo-image",
+      "expo-audio",
       "expo-secure-store",
       "expo-web-browser",
       [

@@ -7,6 +7,7 @@ import {
 } from "react-native";
 import { ArtisanJobRequest } from "../../../data/artisans";
 import { BaseBottomSheet } from "../common/BaseBottomSheet";
+import { GlossyButton } from "../../motion/GlossyButton";
 
 export interface CustomQuoteData {
   jobId: string;
@@ -198,18 +199,13 @@ export function CustomQuoteModal({
       </View>
 
       {/* Submit Button */}
-      <TouchableOpacity
-        activeOpacity={0.85}
+      <GlossyButton
+        title="Submit Quote to Client"
+        variant="blue"
+        size="md"
+        rightIcon="chevron-forward"
         onPress={handleSubmit}
-        className="w-full bg-primary py-3.5 rounded-full items-center shadow-sm"
-      >
-        <Text
-          className="text-[14.5px] text-white"
-          style={{ fontFamily: "Poppins-SemiBold" }}
-        >
-          Submit Quote to Client
-        </Text>
-      </TouchableOpacity>
+      />
     </BaseBottomSheet>
   );
 }

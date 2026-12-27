@@ -82,7 +82,7 @@ export function LocationMapPreview({
                   style={{ marginRight: 6, transform: [{ scale: 0.75 }] }}
                 />
               ) : (
-                <View className="w-2 h-2 rounded-full bg-[#10B981] mr-1.5" />
+                <View className="w-2 h-2 rounded-full bg-[#1664F6] mr-1.5" />
               )}
               <Text
                 className="text-[11px] text-[#003B73]"

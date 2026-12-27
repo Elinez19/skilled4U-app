@@ -14,19 +14,43 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import Toast from "react-native-toast-message";
+import { GlossyBackdrop, GlossyButton } from "../components/motion";
 import { images } from "../constants/images";
+import { useMarketplace } from "../context/MarketplaceContext";
+import { useUpdateMeMutation } from "../hooks/useAuth";
+import { useDynamicIsland } from "../motion/DynamicIslandContext";
 
 export default function ProfileDetailsScreen() {
   const router = useRouter();
-  const [fullName, setFullName] = useState("Elijah A.");
-  const [email, setEmail] = useState("elijah@example.com");
-  const [phoneNumber, setPhoneNumber] = useState("812 345 6789");
-  const [address, setAddress] = useState("12 Freedom Street, Abuja");
-  const [role, setRole] = useState<"customer" | "artisan">("customer");
+  const { showIsland } = useDynamicIsland();
+  const { isAuthenticated, authUser, role: activeRole } = useMarketplace();
+  const updateMeMutation = useUpdateMeMutation();
+
+  const [fullName, setFullName] = useState(authUser?.name || "Elijah A.");
+  const [email, setEmail] = useState(authUser?.email || "elijah@example.com");
+  const [phoneNumber, setPhoneNumber] = useState(
+    authUser?.phone?.replace(/^\+234\s*/, "") || "812 345 6789"
+  );
+  const [address, setAddress] = useState(
+    authUser?.address || authUser?.city || "12 Freedom Street, Abuja"
+  );
+  const [role, setRole] = useState<"customer" | "artisan">(activeRole);
 
   useFocusEffect(
     useCallback(() => {
+      if (authUser) {
+        setFullName(authUser.name);
+        setEmail(authUser.email);
+        if (authUser.phone) {
+          setPhoneNumber(authUser.phone.replace(/^\+234\s*/, ""));
+        }
+        if (authUser.address || authUser.city) {
+          setAddress(authUser.address || authUser.city || "");
+        }
+        setRole(authUser.role === "artisan" ? "artisan" : "customer");
+        return;
+      }
+
       const loadDraft = async () => {
         try {
           const raw = await AsyncStorage.getItem("skilled4u_user_draft");
@@ -45,41 +69,58 @@ export default function ProfileDetailsScreen() {
         }
       };
       loadDraft();
-    }, [])
+    }, [authUser])
   );
 
   const handleSaveChanges = async () => {
+    const cleanName = fullName.trim();
+    const cleanAddress = address.trim();
+    const formattedPhone = phoneNumber.trim()
+      ? phoneNumber.trim().startsWith("+")
+        ? phoneNumber.trim()
+        : `+234${phoneNumber.trim().replace(/^0/, "")}`
+      : undefined;
+
     try {
+      if (isAuthenticated) {
+        await updateMeMutation.mutateAsync({
+          name: cleanName || undefined,
+          phone: formattedPhone,
+          address: cleanAddress || undefined,
+          city: cleanAddress.split(",").slice(-1)[0]?.trim() || undefined,
+        });
+      }
+
       const raw = await AsyncStorage.getItem("skilled4u_user_draft");
       const existing = raw ? JSON.parse(raw) : {};
       await AsyncStorage.setItem(
         "skilled4u_user_draft",
         JSON.stringify({
           ...existing,
-          fullName: fullName.trim() || "Elijah A.",
+          fullName: cleanName || "Elijah A.",
           email: email.trim() || "elijah@example.com",
           phoneNumber: phoneNumber.trim(),
-          address: address.trim(),
+          address: cleanAddress,
         })
       );
-      Toast.show({
-        type: "success",
-        text1: "Profile Saved!",
-        text2: "Your profile details have been updated.",
+      showIsland({
+        title: "Profile Saved!",
+        subtitle: "Your details have been synced",
+        tone: "success",
       });
       router.back();
-    } catch {
-      // ignore
+    } catch (err) {
+      showIsland({
+        title: "Update Failed",
+        subtitle: err instanceof Error ? err.message : "Could not save profile",
+        tone: "warning",
+      });
     }
   };
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
-      <Image
-        source={images.onboardingBg}
-        style={styles.bgOverlay}
-        resizeMode="cover"
-      />
+      <GlossyBackdrop variant="app" />
 
       {/* Header */}
       <View className="flex-row items-center px-5 pt-2 pb-3">
@@ -122,13 +163,13 @@ export default function ProfileDetailsScreen() {
               </View>
               <TouchableOpacity
                 onPress={() =>
-                  Toast.show({
-                    type: "info",
-                    text1: "Profile Photo",
-                    text2: "Photo verified.",
+                  showIsland({
+                    title: "Profile Photo",
+                    subtitle: "Photo verified",
+                    tone: "info",
                   })
                 }
-                className="absolute bottom-0 right-0 w-8 h-8 rounded-full bg-primary border-2 border-white items-center justify-center"
+                className="absolute bottom-0 right-0 w-8 h-8 rounded-full bg-[#1664F6] border-2 border-white items-center justify-center"
               >
                 <Ionicons name="camera" size={14} color="#FFFFFF" />
               </TouchableOpacity>
@@ -225,19 +266,13 @@ export default function ProfileDetailsScreen() {
             </View>
           </View>
 
-          <TouchableOpacity
-            activeOpacity={0.85}
+          <GlossyButton
+            title="Save Changes"
+            variant="blue"
+            rightIcon="checkmark"
             onPress={handleSaveChanges}
-            style={styles.saveBtnShadow}
-            className="w-full bg-primary py-3.5 rounded-full items-center"
-          >
-            <Text
-              className="text-[15px] text-white"
-              style={{ fontFamily: "Poppins-SemiBold" }}
-            >
-              Save Changes
-            </Text>
-          </TouchableOpacity>
+            loading={updateMeMutation.isPending}
+          />
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -247,33 +282,10 @@ export default function ProfileDetailsScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#F4FAFF",
-  },
-  bgOverlay: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    width: "100%",
-    height: "100%",
-    opacity: 0.65,
+    backgroundColor: "#EDF5FF",
   },
   scrollContent: {
     paddingHorizontal: 20,
     paddingBottom: 36,
-  },
-  saveBtnShadow: {
-    ...Platform.select({
-      ios: {
-        shadowColor: "#0088CC",
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.25,
-        shadowRadius: 10,
-      },
-      android: {
-        elevation: 4,
-      },
-    }),
   },
 });

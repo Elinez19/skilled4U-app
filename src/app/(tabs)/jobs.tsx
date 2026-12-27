@@ -1,374 +1,387 @@
-import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import React, { useCallback, useState } from "react";
+import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
+import { router, useLocalSearchParams } from "expo-router";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  ActivityIndicator,
   Image,
-  ImageSourcePropType,
-  Modal,
-  Platform,
+  Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from "react-native";
+import Animated, { FadeInDown, LinearTransition } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
-import Toast from "react-native-toast-message";
-import { InteractiveMapCanvas } from "../../components/location/InteractiveMapCanvas";
 import {
   CancelBookingModal,
   JobCompletionModal,
   JobStatusActionModal,
+  LiveTrackingModal,
+  QuickRequestStepperModal,
+  ServiceRatingModal,
+  TrackingData,
 } from "../../components/modals";
+import {
+  CelebrationBurst,
+  DeckCardItem,
+  DeckModeSwitcher,
+  DeckViewMode,
+  GlossyBackdrop,
+  GlossyCard,
+  InteractiveDeck,
+  SlideConfirmStatus,
+  SlideToConfirm,
+} from "../../components/motion";
 import { images } from "../../constants/images";
+import { colors, gradients, shadows } from "../../constants/theme";
+import {
+  BookingTab,
+  LiveBooking,
+  useMarketplace,
+} from "../../context/MarketplaceContext";
+import { useDynamicIsland } from "../../motion/DynamicIslandContext";
+import { triggerLightHaptic, triggerSelectionHaptic } from "../../motion/haptics";
+import { playMotionSound } from "../../motion/sounds";
 
-type BookingStatusTab = "Upcoming" | "Completed" | "Cancelled";
+type LayoutSurface = "deck" | "board";
 
-interface CustomerBookingItem {
-  id: string;
-  service: string;
-  artisanName: string;
-  dateTime: string;
-  price: string;
-  status: "On the Way" | "Confirmed" | "Pending" | "Completed" | "Cancelled";
-  avatar: ImageSourcePropType;
-  address: string;
-  tab: BookingStatusTab;
-}
-
-interface ArtisanBookingItem {
-  id: string;
-  title: string;
-  clientName: string;
-  distance: string;
-  dateTime: string;
-  status: "Confirmed" | "Pending" | "Completed" | "Cancelled";
-  image: ImageSourcePropType;
-  tab: BookingStatusTab;
-}
-
-const INITIAL_CUSTOMER_BOOKINGS: CustomerBookingItem[] = [
-  {
-    id: "cb-1",
-    service: "Plumbing",
-    artisanName: "Emeka Okafor",
-    dateTime: "Wed, 14 May 2025 • 11:00 AM",
-    price: "₦15,000",
-    status: "On the Way",
-    avatar: images.artisanEmeka,
-    address: "12 Freedom Street, Abuja",
-    tab: "Upcoming",
-  },
-  {
-    id: "cb-2",
-    service: "Electrical",
-    artisanName: "Aisha Yusuf",
-    dateTime: "Fri, 16 May 2025 • 2:00 PM",
-    price: "₦12,000",
-    status: "Confirmed",
-    avatar: images.artisanAisha,
-    address: "12 Freedom Street, Abuja",
-    tab: "Upcoming",
-  },
-  {
-    id: "cb-3",
-    service: "Carpentry",
-    artisanName: "Tunde Bello",
-    dateTime: "Mon, 19 May 2025 • 10:00 AM",
-    price: "₦20,000",
-    status: "Pending",
-    avatar: images.artisanTunde,
-    address: "12 Freedom Street, Abuja",
-    tab: "Upcoming",
-  },
-  {
-    id: "cb-4",
-    service: "Plumbing",
-    artisanName: "Emeka Okafor",
-    dateTime: "Sun, 4 May 2025 • 10:00 AM",
-    price: "₦15,000",
-    status: "Completed",
-    avatar: images.artisanEmeka,
-    address: "12 Freedom Street, Abuja",
-    tab: "Completed",
-  },
-  {
-    id: "cb-5",
-    service: "AC Servicing",
-    artisanName: "Samson Adekunle",
-    dateTime: "Thu, 1 May 2025 • 3:00 PM",
-    price: "₦14,000",
-    status: "Cancelled",
-    avatar: images.acRepairWork,
-    address: "12 Freedom Street, Abuja",
-    tab: "Cancelled",
-  },
-];
-
-const ARTISAN_BOOKINGS: ArtisanBookingItem[] = [
-  {
-    id: "ab-1",
-    title: "Fix leaking kitchen sink",
-    clientName: "Aisha Bello",
-    distance: "2.3 km",
-    dateTime: "May 14, 2025 • 10:00 AM",
-    status: "Confirmed",
-    image: images.jobSinkRepair,
-    tab: "Upcoming",
-  },
-  {
-    id: "ab-2",
-    title: "Install ceiling fan",
-    clientName: "John Musa",
-    distance: "1.8 km",
-    dateTime: "May 16, 2025 • 2:00 PM",
-    status: "Confirmed",
-    image: images.featuredSinkPipes,
-    tab: "Upcoming",
-  },
-  {
-    id: "ab-3",
-    title: "Electrical wiring repair",
-    clientName: "Grace Uche",
-    distance: "3.1 km",
-    dateTime: "May 18, 2025 • 11:00 AM",
-    status: "Pending",
-    image: images.electricianWork1,
-    tab: "Upcoming",
-  },
-  {
-    id: "ab-4",
-    title: "Bathroom pipe replacement",
-    clientName: "Chinedu Okafor",
-    distance: "1.5 km",
-    dateTime: "May 9, 2025 • 1:00 PM",
-    status: "Completed",
-    image: images.plumberWork1,
-    tab: "Completed",
-  },
-  {
-    id: "ab-5",
-    title: "Water heater check",
-    clientName: "Ngozi Okafor",
-    distance: "3.4 km",
-    dateTime: "May 3, 2025 • 4:00 PM",
-    status: "Cancelled",
-    image: images.plumberWork2,
-    tab: "Cancelled",
-  },
-];
-
-const TRACKING_STEPS = ["Booked", "On the Way", "In Progress", "Completed"];
+const TONES: DeckCardItem["tone"][] = ["blue", "cobalt", "sky", "ice"];
 
 export default function BookingsScreen() {
+  const { showIsland } = useDynamicIsland();
   const params = useLocalSearchParams<{ view?: string }>();
-  const [role, setRole] = useState<"customer" | "artisan">("customer");
-  const [activeTab, setActiveTab] = useState<BookingStatusTab>("Upcoming");
-  const [customerBookings, setCustomerBookings] = useState<
-    CustomerBookingItem[]
-  >(INITIAL_CUSTOMER_BOOKINGS);
+  const {
+    isAuthenticated,
+    role,
+    setRole,
+    bookings,
+    isBookingsLoading,
+    bookingsError,
+    payments,
+    activeBooking,
+    savedAddress,
+    createBooking,
+    updateBookingStatus,
+    cancelBooking,
+    releaseBookingEscrow,
+    submitBookingReview,
+    refreshMarketplace,
+  } = useMarketplace();
 
-  // Sub-modals for Customer flow: Track Your Booking & Service Completed Rating
-  const [trackingBooking, setTrackingBooking] =
-    useState<CustomerBookingItem | null>(null);
-  const [trackingStepIndex, setTrackingStepIndex] = useState(1);
-  const [completedBookingForRating, setCompletedBookingForRating] =
-    useState<CustomerBookingItem | null>(null);
-  const [ratingStars, setRatingStars] = useState(5);
-  const [mapCoords, setMapCoords] = useState({ lat: 9.0765, lon: 7.4765 });
+  const [refreshing, setRefreshing] = useState(false);
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await refreshMarketplace();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refreshMarketplace]);
 
-  // Artisan Job Interaction Modals
-  const [artisanBookingsList, setArtisanBookingsList] =
-    useState<ArtisanBookingItem[]>(ARTISAN_BOOKINGS);
-  const [selectedArtisanJobForAction, setSelectedArtisanJobForAction] =
-    useState<ArtisanBookingItem | null>(null);
+  const [activeTab, setActiveTab] = useState<BookingTab>("Upcoming");
+  const [deckMode, setDeckMode] = useState<DeckViewMode>("Slant");
+  const [surface, setSurface] = useState<LayoutSurface>("deck");
+
+  // Physical Action Board state (Video 00:33–00:39)
+  const [boardIndex, setBoardIndex] = useState(0);
+  const [boardSlideStatus, setBoardSlideStatus] =
+    useState<SlideConfirmStatus>("idle");
+  const [completedBoardIds, setCompletedBoardIds] = useState<string[]>([]);
+  const [celebrateTick, setCelebrateTick] = useState(0);
+
+  // Modals
+  const [trackingData, setTrackingData] = useState<TrackingData | null>(null);
+  const [ratingBooking, setRatingBooking] = useState<LiveBooking | null>(null);
+  const [selectedArtisanJob, setSelectedArtisanJob] =
+    useState<LiveBooking | null>(null);
   const [completingArtisanJob, setCompletingArtisanJob] =
-    useState<ArtisanBookingItem | null>(null);
+    useState<LiveBooking | null>(null);
+  const [cancellingBooking, setCancellingBooking] =
+    useState<LiveBooking | null>(null);
+  const [showQuickRequest, setShowQuickRequest] = useState(false);
 
-  // Cancellation Modal State
-  const [cancellingBookingId, setCancellingBookingId] = useState<string | null>(
-    null
-  );
-  const [cancellingArtisanName, setCancellingArtisanName] = useState<string>("");
+  useEffect(() => {
+    if (params.view === "tracking" && activeBooking) {
+      setTrackingData({
+        id: activeBooking.id,
+        artisanName: activeBooking.artisanName,
+        artisanTrade: activeBooking.artisanTrade,
+        service: activeBooking.service,
+        avatar: activeBooking.avatar,
+        status:
+          activeBooking.status === "On the Way" ? "On the Way" : "Confirmed",
+        etaMinutes: activeBooking.etaMinutes,
+        securityCode: activeBooking.securityPin,
+        address: activeBooking.address,
+        price: activeBooking.price,
+      });
+    }
+  }, [activeBooking, params.view]);
 
-  useFocusEffect(
-    useCallback(() => {
-      const loadBookingContext = async () => {
-        try {
-          const draftRaw = await AsyncStorage.getItem("skilled4u_user_draft");
-          if (draftRaw) {
-            const draft = JSON.parse(draftRaw);
-            if (draft.role === "artisan" || draft.role === "customer") {
-              setRole(draft.role);
-            }
-          }
-
-          const savedRaw = await AsyncStorage.getItem("skilled4u_bookings");
-          if (savedRaw) {
-            const parsed = JSON.parse(savedRaw);
-            if (Array.isArray(parsed) && parsed.length > 0) {
-              const mapped: CustomerBookingItem[] = parsed.map(
-                (b: any, idx: number) => ({
-                  id: b.id || `custom-${idx}`,
-                  service: b.service || "Plumbing",
-                  artisanName: b.artisanName || "Emeka Okafor",
-                  dateTime: b.dateTime || "Wed, 14 May 2025 • 11:00 AM",
-                  price: b.price || "₦15,000",
-                  status: b.status || "On the Way",
-                  avatar: images.artisanEmeka,
-                  address: b.address || "12 Freedom Street, Abuja",
-                  tab: "Upcoming",
-                })
-              );
-              const merged = [...mapped, ...INITIAL_CUSTOMER_BOOKINGS];
-              setCustomerBookings(merged);
-              if (params.view === "tracking") {
-                setTrackingBooking(merged[0]);
-              }
-              return;
-            }
-          }
-
-          if (params.view === "tracking") {
-            setTrackingBooking(INITIAL_CUSTOMER_BOOKINGS[0]);
-          }
-        } catch {
-          // ignore
-        }
-      };
-      loadBookingContext();
-    }, [params.view])
+  const filteredBookings = useMemo(
+    () => bookings.filter((b) => b.tab === activeTab),
+    [activeTab, bookings]
   );
 
-  const renderStatusPill = (status: string) => {
-    if (status === "On the Way") {
-      return (
-        <View className="flex-row items-center bg-[#E1F4FF] border border-[#B8E2F8] px-3 py-1 rounded-full">
-          <Ionicons name="navigate" size={11} color="#0099DF" />
-          <Text
-            className="text-[11px] text-[#0082C8] ml-1"
-            style={{ fontFamily: "Poppins-SemiBold" }}
-          >
-            On the Way
-          </Text>
-        </View>
-      );
+  // Convert active bookings into DeckCardItem[] for our 4-Mode InteractiveDeck
+  const deckItems: DeckCardItem[] = useMemo(() => {
+    return filteredBookings.map((b, idx) => ({
+      id: b.id,
+      title: b.service,
+      subtitle: role === "artisan" ? b.clientName : b.artisanName,
+      meta: role === "artisan" ? b.distance : b.address.split(",")[0],
+      amountLabel: b.price,
+      statusLabel: b.status,
+      progress:
+        b.status === "Completed"
+          ? 1
+          : b.status === "In Progress"
+            ? 0.85
+            : b.status === "On the Way" || b.status === "Arrived"
+              ? 0.72
+              : b.status === "Confirmed"
+                ? 0.48
+                : 0.24,
+      progressHint: b.dateTime,
+      slideLabel:
+        role === "artisan"
+          ? b.status === "Completed"
+            ? "Slide to view receipt"
+            : "Slide to complete job"
+          : b.status === "Completed"
+            ? "Slide to rate service"
+            : "Slide to track live",
+      tone: TONES[idx % TONES.length],
+      avatar: role === "artisan" ? b.jobImage : b.avatar,
+      icon:
+        role === "artisan"
+          ? "construct"
+          : b.service.toLowerCase().includes("electr") ||
+              b.service.toLowerCase().includes("fan")
+            ? "flash"
+            : b.service.toLowerCase().includes("carpent")
+              ? "hammer"
+              : "water",
+    }));
+  }, [filteredBookings, role]);
+
+  const handleDeckCardPress = (item: DeckCardItem) => {
+    const found = bookings.find((b) => b.id === item.id);
+    if (!found) return;
+    playMotionSound("whoosh");
+
+    if (role === "artisan") {
+      if (found.status === "Completed" || found.status === "Cancelled") {
+        router.push(`/job/${found.jobId}` as any);
+      } else {
+        setSelectedArtisanJob(found);
+      }
+      return;
     }
-    if (status === "Confirmed" || status === "Completed") {
-      return (
-        <View className="flex-row items-center bg-[#E8F8F0] border border-[#B2F0D2] px-3 py-1 rounded-full">
-          <Ionicons name="checkmark-circle" size={12} color="#10B981" />
-          <Text
-            className="text-[11px] text-[#059669] ml-1"
-            style={{ fontFamily: "Poppins-SemiBold" }}
-          >
-            {status}
-          </Text>
-        </View>
-      );
+
+    if (found.status === "Completed") {
+      setRatingBooking(found);
+    } else {
+      router.push(`/job/${found.jobId}` as any);
     }
-    if (status === "Pending") {
-      return (
-        <View className="flex-row items-center bg-[#FEF3C7] border border-[#FDE68A] px-3 py-1 rounded-full">
-          <Ionicons name="star" size={11} color="#D97706" />
-          <Text
-            className="text-[11px] text-[#B45309] ml-1"
-            style={{ fontFamily: "Poppins-SemiBold" }}
-          >
-            Pending
-          </Text>
-        </View>
-      );
-    }
-    return (
-      <View className="flex-row items-center bg-[#FEE2E2] border border-[#FECACA] px-3 py-1 rounded-full">
-        <Ionicons name="close-circle" size={12} color="#EF4444" />
-        <Text
-          className="text-[11px] text-[#DC2626] ml-1"
-          style={{ fontFamily: "Poppins-SemiBold" }}
-        >
-          Cancelled
-        </Text>
-      </View>
-    );
   };
 
-  const filteredCustomerBookings = customerBookings.filter(
-    (b) => b.tab === activeTab
-  );
-  const filteredArtisanBookings = artisanBookingsList.filter(
-    (b) => b.tab === activeTab
-  );
+  const handleDeckSlideConfirm = (item: DeckCardItem) => {
+    const found = bookings.find((b) => b.id === item.id);
+    if (!found) return;
+
+    if (role === "artisan") {
+      if (found.status === "Completed") {
+        router.push(`/job/${found.jobId}` as any);
+        return;
+      }
+      showIsland({
+        title: "Notifying client...",
+        subtitle: found.service,
+        tone: "loading",
+      });
+      setTimeout(() => {
+        setCelebrateTick((t) => t + 1);
+        updateBookingStatus(found.id, "Completed");
+        showIsland({
+          title: "Client confirmed!",
+          subtitle: found.service,
+          badgeText: `+${found.price}`,
+          tone: "reward",
+        });
+      }, 900);
+      return;
+    }
+
+    if (found.status === "Completed") {
+      setRatingBooking(found);
+    } else {
+      showIsland({
+        title: `${found.artisanName} • Live GPS`,
+        subtitle: `Arriving in ${found.etaMinutes} mins • ${found.service}`,
+        avatar: found.avatar,
+        tone: "info",
+      });
+      router.push(`/booking-tracking/${found.artisanId}` as any);
+    }
+  };
+
+  // Physical Action Board Slide-to-Complete Flow (Video 00:34–00:39)
+  const boardItems = deckItems;
+  const activeBoardItem =
+    boardItems[boardIndex % Math.max(boardItems.length, 1)];
+  const activeBoardBooking = bookings.find((b) => b.id === activeBoardItem?.id);
+  const allBoardDone =
+    boardItems.length > 0 &&
+    boardItems.every((it) => completedBoardIds.includes(it.id));
+
+  const handleBoardSlideConfirm = () => {
+    if (!activeBoardItem) return;
+    setBoardSlideStatus("loading");
+    showIsland({
+      title:
+        role === "artisan"
+          ? "Verifying with client..."
+          : "Confirming service...",
+      subtitle: activeBoardItem.title,
+      tone: "loading",
+    });
+
+    setTimeout(() => {
+      setBoardSlideStatus("done");
+      setCelebrateTick((t) => t + 1);
+      setCompletedBoardIds((prev) =>
+        prev.includes(activeBoardItem.id)
+          ? prev
+          : [...prev, activeBoardItem.id]
+      );
+      if (activeBoardBooking) {
+        updateBookingStatus(activeBoardBooking.id, "Completed");
+      }
+      showIsland({
+        title: role === "artisan" ? "Job Completed!" : "Booking Verified!",
+        subtitle: activeBoardItem.title,
+        badgeText: `+${activeBoardItem.amountLabel}`,
+        tone: "reward",
+      });
+
+      setTimeout(() => {
+        setBoardSlideStatus("idle");
+        if (boardIndex < boardItems.length - 1) {
+          setBoardIndex((i) => i + 1);
+        }
+      }, 1100);
+    }, 950);
+  };
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
-      <Image
-        source={images.onboardingBg}
-        style={styles.bgOverlay}
-        resizeMode="cover"
-      />
+      <GlossyBackdrop variant="app" />
+      <CelebrationBurst triggerKey={celebrateTick} />
 
-      {/* Top Header */}
+      {/* Top Header with 4-Mode Deck Switcher (Video 00:14–00:32) */}
       <View className="flex-row items-center justify-between px-5 pt-2 pb-3">
-        <View className="flex-row items-center">
-          <TouchableOpacity
-            onPress={() => router.push("/(tabs)")}
-            className="w-10 h-10 rounded-full bg-white border border-[#D6ECFA] items-center justify-center mr-3"
-          >
-            <Ionicons name="arrow-back" size={20} color="#003B73" />
-          </TouchableOpacity>
-          <Text
-            className="text-[20px] text-[#003B73]"
-            style={{ fontFamily: "Poppins-Bold" }}
-          >
-            My Bookings
+        <View>
+          <Text style={styles.eyebrowText}>
+            {deckItems.length} {activeTab.toLowerCase()} •{" "}
+            {role === "artisan" ? "Artisan" : "Client"}
           </Text>
+          <Text style={styles.pageTitle}>Bookings</Text>
         </View>
 
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={() =>
-            setRole((prev) => (prev === "customer" ? "artisan" : "customer"))
-          }
-          className="flex-row items-center bg-white border border-[#D6ECFA] px-3 py-1.5 rounded-full"
-        >
-          <Ionicons name="swap-horizontal" size={13} color="#00A8E8" />
-          <Text
-            className="text-[11px] text-[#003B73] ml-1"
-            style={{ fontFamily: "Poppins-Medium" }}
+        <View className="flex-row items-center gap-2">
+          <Pressable
+            onPress={() => {
+              triggerSelectionHaptic();
+              setRole(role === "customer" ? "artisan" : "customer");
+              setBoardIndex(0);
+            }}
+            style={styles.smallGlassPill}
           >
-            {role === "artisan" ? "Artisan View" : "Customer View"}
-          </Text>
-        </TouchableOpacity>
+            <Ionicons name="swap-horizontal" size={14} color={colors.brand.royal} />
+          </Pressable>
+
+          {surface === "deck" ? (
+            <DeckModeSwitcher mode={deckMode} onChange={setDeckMode} />
+          ) : null}
+        </View>
       </View>
 
-      {/* 3 Tab Pills: Upcoming | Completed | Cancelled */}
+      {/* Surface Switcher: 4-Mode Interactive Deck <-> Action Board (Video 00:33) */}
+      <View className="px-5 mb-3">
+        <View style={styles.surfaceSegment}>
+          {(
+            [
+              { id: "deck", label: "Interactive Deck", icon: "layers-outline" },
+              { id: "board", label: "Action Board", icon: "checkmark-done-outline" },
+            ] as const
+          ).map((tab) => {
+            const active = surface === tab.id;
+            return (
+              <Pressable
+                key={tab.id}
+                onPress={() => {
+                  triggerSelectionHaptic();
+                  setSurface(tab.id);
+                }}
+                style={styles.surfaceTab}
+              >
+                {active ? (
+                  <LinearGradient
+                    colors={[...gradients.glossyBlue]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={StyleSheet.absoluteFill}
+                  />
+                ) : null}
+                <Ionicons
+                  name={tab.icon}
+                  size={15}
+                  color={active ? "#FFFFFF" : colors.brand.ink}
+                />
+                <Text
+                  style={[
+                    styles.surfaceTabText,
+                    { color: active ? "#FFFFFF" : colors.brand.ink },
+                  ]}
+                >
+                  {tab.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
+      {/* Status Filter Pills: Upcoming | Completed | Cancelled */}
       <View className="flex-row justify-between px-5 mb-4">
-        {(["Upcoming", "Completed", "Cancelled"] as BookingStatusTab[]).map(
+        {(["Upcoming", "Completed", "Cancelled"] as BookingTab[]).map(
           (tab) => {
             const isActive = activeTab === tab;
             return (
-              <TouchableOpacity
+              <Pressable
                 key={tab}
-                activeOpacity={0.85}
-                onPress={() => setActiveTab(tab)}
-                style={styles.tabPill}
-                className={`py-2.5 rounded-full items-center justify-center border ${
-                  isActive
-                    ? "bg-primary border-primary"
-                    : "bg-[#E9F5FD] border-[#D0E8F8]"
-                }`}
+                onPress={() => {
+                  triggerSelectionHaptic();
+                  setActiveTab(tab);
+                  setBoardIndex(0);
+                }}
+                style={[
+                  styles.statusPill,
+                  isActive ? styles.statusPillActive : styles.statusPillIdle,
+                ]}
               >
                 <Text
-                  className={`text-[13px] ${
-                    isActive ? "text-white" : "text-[#5B7C99]"
-                  }`}
-                  style={{ fontFamily: "Poppins-SemiBold" }}
+                  style={[
+                    styles.statusPillLabel,
+                    { color: isActive ? "#FFFFFF" : colors.brand.slate },
+                  ]}
                 >
                   {tab}
                 </Text>
-              </TouchableOpacity>
+              </Pressable>
             );
           }
         )}
@@ -377,822 +390,411 @@ export default function BookingsScreen() {
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor="#1664F6"
+            colors={["#1664F6"]}
+          />
+        }
       >
-        {role === "artisan" ? (
-          /* ============================================================
-             ARTISAN MY BOOKINGS VIEW
-             Matches skilled4-Artisan-Bookings-Screen.png
-             ============================================================ */
-          filteredArtisanBookings.map((booking) => (
-            <TouchableOpacity
-              key={booking.id}
-              activeOpacity={0.88}
-              onPress={() => {
-                if (
-                  booking.status === "Completed" ||
-                  booking.status === "Cancelled"
-                ) {
-                  Toast.show({
-                    type: "info",
-                    text1: booking.title,
-                    text2: `Status: ${booking.status} • Client: ${booking.clientName}`,
-                  });
-                } else {
-                  setSelectedArtisanJobForAction(booking);
-                }
-              }}
-              style={styles.cardShadow}
-              className="bg-white rounded-2xl p-3.5 mb-3.5 border border-[#DCEFFB] flex-row items-center"
+        {bookingsError ? (
+          <GlossyCard
+            variant="white"
+            style={{ marginBottom: 12 }}
+            contentStyle={{ padding: 14, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}
+          >
+            <Text style={{ fontFamily: "Poppins-Medium", fontSize: 12.5, color: "#B91C1C", flex: 1, marginRight: 8 }}>
+              {bookingsError}
+            </Text>
+            <Pressable onPress={handleRefresh}>
+              <Text style={{ fontFamily: "Poppins-SemiBold", fontSize: 12.5, color: colors.brand.royal }}>
+                Retry
+              </Text>
+            </Pressable>
+          </GlossyCard>
+        ) : null}
+
+        {isBookingsLoading && deckItems.length === 0 ? (
+          <GlossyCard variant="white" contentStyle={styles.emptyCard}>
+            <ActivityIndicator size="large" color={colors.brand.royal} />
+            <Text style={[styles.emptySub, { marginTop: 12 }]}>
+              Loading your bookings...
+            </Text>
+          </GlossyCard>
+        ) : deckItems.length === 0 ? (
+          <GlossyCard variant="white" contentStyle={styles.emptyCard}>
+            <LinearGradient
+              colors={[...gradients.glossyBlue]}
+              style={styles.emptyIconCircle}
             >
-              <Image
-                source={booking.image}
-                className="w-20 h-20 rounded-xl bg-primary-50"
-                resizeMode="cover"
-              />
-
-              <View className="flex-1 ml-3.5">
-                <Text
-                  className="text-[15px] text-[#003B73] mb-0.5"
-                  style={{ fontFamily: "Poppins-Bold" }}
-                  numberOfLines={1}
-                >
-                  {booking.title}
-                </Text>
-
-                <Text
-                  className="text-[12.5px] text-[#5B7C99] mb-1.5"
-                  style={{ fontFamily: "Poppins-Regular" }}
-                >
-                  {booking.clientName} • {booking.distance}
-                </Text>
-
-                <View className="flex-row items-center mb-2">
-                  <Ionicons name="calendar" size={13} color="#0099DF" />
-                  <Text
-                    className="text-[12px] text-[#003B73] ml-1.5"
-                    style={{ fontFamily: "Poppins-Medium" }}
-                  >
-                    {booking.dateTime}
-                  </Text>
-                </View>
-
-                <View className="flex-row justify-end">
-                  {renderStatusPill(booking.status)}
-                </View>
-              </View>
-            </TouchableOpacity>
-          ))
+              <Ionicons name="calendar-outline" size={28} color="#FFFFFF" />
+            </LinearGradient>
+            <Text style={styles.emptyTitle}>No {activeTab.toLowerCase()} bookings</Text>
+            <Text style={styles.emptySub}>
+              Tap below to create a quick service request or switch tabs.
+            </Text>
+          </GlossyCard>
+        ) : surface === "deck" ? (
+          <InteractiveDeck
+            items={deckItems}
+            mode={deckMode}
+            onModeChange={setDeckMode}
+            onCardPress={handleDeckCardPress}
+            onSlideConfirm={handleDeckSlideConfirm}
+            onNewActionPress={() => setShowQuickRequest(true)}
+            newActionLabel={
+              role === "artisan" ? "Post availability slot" : "New quick booking"
+            }
+          />
         ) : (
           /* ============================================================
-             CUSTOMER MY BOOKINGS VIEW
-             Matches skilled4-customer-bookings-screen-2.png
+             PHYSICAL ACTION BOARD (Faithful to Video 00:33–00:39!)
+             Glossy tactile board with handle accent, live SlideToConfirm,
+             completion badge gallery, and bottom mini switcher strip.
              ============================================================ */
-          filteredCustomerBookings.map((booking) => (
-            <TouchableOpacity
-              key={booking.id}
-              activeOpacity={0.88}
-              onPress={() => {
-                if (booking.status === "Completed") {
-                  setCompletedBookingForRating(booking);
-                } else {
-                  setTrackingBooking(booking);
-                  setTrackingStepIndex(booking.status === "On the Way" ? 1 : 0);
-                }
-              }}
-              style={styles.cardShadow}
-              className="bg-white rounded-2xl p-4 mb-3.5 border border-[#DCEFFB] flex-row items-center"
-            >
-              <View className="w-15 h-15 rounded-full overflow-hidden bg-primary-50 border border-[#B8E2F8]">
-                <Image
-                  source={booking.avatar}
-                  className="w-full h-full"
-                  resizeMode="cover"
+          <Animated.View
+            entering={FadeInDown.duration(260)}
+            layout={LinearTransition.springify()}
+            style={styles.actionBoardCard}
+          >
+            {/* Right-Edge Glossy Handle Accent (matching Video 00:33) */}
+            <View pointerEvents="none" style={styles.boardSideHandle} />
+
+            {allBoardDone ? (
+              <View style={styles.allDoneWrap}>
+                <View style={styles.stickerCluster}>
+                  {boardItems.slice(0, 4).map((b, idx) => (
+                    <LinearGradient
+                      key={b.id}
+                      colors={
+                        idx % 2 === 0
+                          ? [...gradients.glossyBlue]
+                          : [...gradients.glossySky]
+                      }
+                      style={[
+                        styles.doneBadgeOrb,
+                        {
+                          transform: [
+                            { rotate: `${(idx - 1.5) * 10}deg` },
+                          ],
+                        },
+                      ]}
+                    >
+                      <Ionicons name={b.icon} size={26} color="#FFFFFF" />
+                    </LinearGradient>
+                  ))}
+                </View>
+
+                <Text style={styles.allDoneTitle}>All done!</Text>
+                <Text style={styles.allDoneSub}>
+                  Every active booking is confirmed. Great work!
+                </Text>
+
+                <Pressable
+                  onPress={() => {
+                    triggerLightHaptic();
+                    setCompletedBoardIds([]);
+                    setBoardIndex(0);
+                  }}
+                  style={styles.resetBoardBtn}
+                >
+                  <Text style={styles.resetBoardBtnText}>Reset Demo Board</Text>
+                </Pressable>
+              </View>
+            ) : activeBoardItem ? (
+              <>
+                {/* Hero Visual Sticker */}
+                <View style={styles.boardHeroStage}>
+                  <LinearGradient
+                    colors={[...gradients.glossyBlue]}
+                    style={styles.boardAvatarOuter}
+                  >
+                    {activeBoardItem.avatar ? (
+                      <Image
+                        source={activeBoardItem.avatar}
+                        style={styles.boardAvatarImg}
+                        resizeMode="cover"
+                      />
+                    ) : (
+                      <Ionicons
+                        name={activeBoardItem.icon}
+                        size={48}
+                        color="#FFFFFF"
+                      />
+                    )}
+                  </LinearGradient>
+
+                  <Pressable
+                    onPress={() => {
+                      if (activeBoardBooking) {
+                        playMotionSound("whoosh");
+                        router.push(`/job/${activeBoardBooking.jobId}` as any);
+                      }
+                    }}
+                    style={styles.boardFloatingPill}
+                  >
+                    <Ionicons
+                      name="shield-checkmark"
+                      size={13}
+                      color={colors.brand.royal}
+                    />
+                    <Text style={styles.boardFloatingText}>
+                      {activeBoardItem.statusLabel} • Details →
+                    </Text>
+                  </Pressable>
+                </View>
+
+                {/* Title + Price */}
+                <View className="flex-row items-baseline justify-between mb-1">
+                  <Text style={styles.boardTitle} numberOfLines={1}>
+                    {activeBoardItem.title}
+                  </Text>
+                  <Text style={styles.boardPrice}>
+                    {activeBoardItem.amountLabel}
+                  </Text>
+                </View>
+                <Text style={styles.boardQuote}>
+                  &ldquo;{activeBoardItem.subtitle} • {activeBoardItem.progressHint}&rdquo;
+                </Text>
+
+                {/* Tactile Slide-to-Complete Pill */}
+                <SlideToConfirm
+                  label={
+                    role === "artisan"
+                      ? "Slide when it's done"
+                      : "Slide to confirm service"
+                  }
+                  loadingLabel={
+                    role === "artisan" ? "Asking client..." : "Confirming..."
+                  }
+                  doneLabel="Done, and paid"
+                  status={boardSlideStatus}
+                  onConfirm={handleBoardSlideConfirm}
+                  variant="blue"
+                  style={{ marginTop: 16, marginBottom: 18 }}
                 />
-              </View>
 
-              <View className="flex-1 ml-3.5">
-                <View className="flex-row items-center justify-between">
-                  <Text
-                    className="text-[15.5px] text-[#003B73]"
-                    style={{ fontFamily: "Poppins-Bold" }}
-                  >
-                    {booking.service}
-                  </Text>
-                  <Ionicons name="location" size={15} color="#38BDF8" />
+                {/* Bottom Mini Job Switcher Strip (Video 00:33) */}
+                <View style={styles.miniStripRow}>
+                  {boardItems.slice(0, 4).map((it, idx) => {
+                    const isFocused = idx === boardIndex;
+                    const isDone = completedBoardIds.includes(it.id);
+                    return (
+                      <Pressable
+                        key={it.id}
+                        onPress={() => {
+                          triggerSelectionHaptic();
+                          setBoardIndex(idx);
+                          setBoardSlideStatus("idle");
+                        }}
+                        style={[
+                          styles.miniThumbCard,
+                          isFocused && styles.miniThumbActive,
+                        ]}
+                      >
+                        <View style={styles.miniThumbCircle}>
+                          <Ionicons
+                            name={isDone ? "checkmark" : it.icon}
+                            size={16}
+                            color={
+                              isDone
+                                ? colors.semantic.success
+                                : colors.brand.royal
+                            }
+                          />
+                        </View>
+                        <Text style={styles.miniThumbPrice} numberOfLines={1}>
+                          {isDone ? "✓ Done" : it.amountLabel}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
                 </View>
-
-                <Text
-                  className="text-[13px] text-[#5B7C99] mb-1"
-                  style={{ fontFamily: "Poppins-Regular" }}
-                >
-                  {booking.artisanName}
-                </Text>
-
-                <Text
-                  className="text-[12px] text-[#5B7C99] mb-2.5"
-                  style={{ fontFamily: "Poppins-Medium" }}
-                >
-                  {booking.dateTime}
-                </Text>
-
-                <View className="flex-row items-center justify-between">
-                  <Text
-                    className="text-[15.5px] text-[#003B73]"
-                    style={{ fontFamily: "Poppins-Bold" }}
-                  >
-                    {booking.price}
-                  </Text>
-
-                  {renderStatusPill(booking.status)}
-                </View>
-              </View>
-            </TouchableOpacity>
-          ))
+              </>
+            ) : null}
+          </Animated.View>
         )}
       </ScrollView>
 
       {/* ============================================================
-          MODAL 1: TRACK YOUR BOOKING
-          Matches skilled4-customer-tracking-bookings-screen-1.png
+          MODALS
          ============================================================ */}
-      <Modal
-        visible={!!trackingBooking}
-        animationType="slide"
-        onRequestClose={() => setTrackingBooking(null)}
-      >
-        <SafeAreaView style={styles.safeArea}>
-          <Image
-            source={images.onboardingBg}
-            style={styles.bgOverlay}
-            resizeMode="cover"
-          />
+      <QuickRequestStepperModal
+        visible={showQuickRequest}
+        onClose={() => setShowQuickRequest(false)}
+        onCreateRequest={({ service, budget }) => {
+          const created = createBooking({
+            service,
+            artisanName: "Emeka Okafor",
+            dateTime: "Today • Instant Dispatch",
+            priceNumeric: budget,
+            address: savedAddress,
+            paymentMethod: "wallet",
+          });
+          setActiveTab("Upcoming");
+          setCelebrateTick((t) => t + 1);
+          showIsland({
+            title: "Booking Created!",
+            subtitle: `${service} dispatched`,
+            badgeText: created.price,
+            tone: "success",
+          });
+        }}
+      />
 
-          {trackingBooking && (
-            <View className="flex-1">
-              {/* Top Bar */}
-              <View className="flex-row items-center px-5 pt-2 pb-3">
-                <TouchableOpacity
-                  onPress={() => setTrackingBooking(null)}
-                  className="w-10 h-10 rounded-full bg-white border border-[#D6ECFA] items-center justify-center mr-3"
-                >
-                  <Ionicons name="arrow-back" size={20} color="#003B73" />
-                </TouchableOpacity>
-                <Text
-                  className="text-[20px] text-[#003B73]"
-                  style={{ fontFamily: "Poppins-Bold" }}
-                >
-                  Track Your Booking
-                </Text>
-              </View>
+      <LiveTrackingModal
+        visible={!!trackingData}
+        data={trackingData}
+        onClose={() => setTrackingData(null)}
+        onCallArtisan={(name) =>
+          showIsland({
+            title: `Calling ${name}...`,
+            subtitle: "+234 812 345 6789",
+            icon: "call",
+            tone: "info",
+          })
+        }
+        onChatArtisan={(name) => {
+          setTrackingData(null);
+          router.push({
+            pathname: "/(tabs)/support",
+            params: { artisanName: name },
+          });
+        }}
+      />
 
-              <ScrollView
-                contentContainerStyle={styles.scrollContent}
-                showsVerticalScrollIndicator={false}
-              >
-                {/* Artisan Header Card with Call & Chat Buttons */}
-                <View
-                  style={styles.cardShadow}
-                  className="bg-white rounded-2xl p-3.5 mb-4 border border-[#DCEFFB] flex-row items-center justify-between"
-                >
-                  <View className="flex-row items-center flex-1 mr-2">
-                    <View className="w-13 h-13 rounded-full overflow-hidden bg-primary-50 border border-[#B8E2F8]">
-                      <Image
-                        source={trackingBooking.avatar}
-                        className="w-full h-full"
-                        resizeMode="cover"
-                      />
-                    </View>
-                    <View className="ml-3">
-                      <Text
-                        className="text-[15.5px] text-[#003B73]"
-                        style={{ fontFamily: "Poppins-Bold" }}
-                      >
-                        {trackingBooking.artisanName}
-                      </Text>
-                      <Text
-                        className="text-[12.5px] text-[#5B7C99]"
-                        style={{ fontFamily: "Poppins-Regular" }}
-                      >
-                        {trackingBooking.service === "Plumbing"
-                          ? "Plumber"
-                          : trackingBooking.service}
-                      </Text>
-                    </View>
-                  </View>
+      <ServiceRatingModal
+        visible={!!ratingBooking}
+        bookingId={ratingBooking?.id}
+        artisanName={ratingBooking?.artisanName ?? "Emeka Okafor"}
+        artisanTrade={ratingBooking?.service ?? "Plumbing Repair"}
+        artisanAvatar={ratingBooking?.avatar ?? images.artisanEmeka}
+        onClose={() => setRatingBooking(null)}
+        onSubmitReview={async (submission) => {
+          const targetBooking = ratingBooking;
+          setRatingBooking(null);
 
-                  <View className="flex-row items-center">
-                    <TouchableOpacity
-                      onPress={() =>
-                        Toast.show({
-                          type: "info",
-                          text1: `Calling ${trackingBooking.artisanName}...`,
-                          text2: "+234 812 345 6789",
-                        })
-                      }
-                      className="w-10 h-10 rounded-full bg-[#F0F9FF] border border-[#D6ECFA] items-center justify-center mr-2.5"
-                    >
-                      <Ionicons name="call" size={18} color="#0099DF" />
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      onPress={() => {
-                        setTrackingBooking(null);
-                        router.push("/(tabs)/support");
-                      }}
-                      className="w-10 h-10 rounded-full bg-[#F0F9FF] border border-[#D6ECFA] items-center justify-center"
-                    >
-                      <Ionicons
-                        name="chatbubble-ellipses"
-                        size={18}
-                        color="#0099DF"
-                      />
-                    </TouchableOpacity>
-                  </View>
-                </View>
-
-                {/* On the Way Map & ETA Card */}
-                <View
-                  style={styles.cardShadow}
-                  className="bg-white rounded-3xl p-4 mb-4 border border-[#DCEFFB]"
-                >
-                  <View className="flex-row items-center mb-3">
-                    <View className="w-10 h-10 rounded-full bg-[#E1F4FF] items-center justify-center mr-3">
-                      <Ionicons name="navigate" size={20} color="#0099DF" />
-                    </View>
-                    <View className="flex-1">
-                      <Text
-                        className="text-[16px] text-[#003B73]"
-                        style={{ fontFamily: "Poppins-Bold" }}
-                      >
-                        {TRACKING_STEPS[trackingStepIndex]}
-                      </Text>
-                      <Text
-                        className="text-[12.5px] text-[#5B7C99]"
-                        style={{ fontFamily: "Poppins-Regular" }}
-                      >
-                        {
-                          trackingBooking.artisanName.split(" ")[0]
-                        }{" "}
-                        is on his way to your location.
-                      </Text>
-                    </View>
-                  </View>
-
-                  {/* Live Tracking Map */}
-                  <InteractiveMapCanvas
-                    lat={mapCoords.lat}
-                    lon={mapCoords.lon}
-                    zoom={14}
-                    mapLayer="streets"
-                    pinSize="md"
-                    defaultDimensions={{ width: 320, height: 175 }}
-                    onPinMoved={(lat, lon) => setMapCoords({ lat, lon })}
-                    containerStyle={styles.trackingMap}
-                    renderOverlays={() => (
-                      <>
-                        {/* Simulated Route Line & Artisan Vehicle Badge */}
-                        <View
-                          pointerEvents="none"
-                          style={styles.routeLineSegment}
-                        />
-                        <View
-                          pointerEvents="none"
-                          style={styles.artisanVehicleBadge}
-                          className="w-9 h-9 rounded-xl bg-[#0077B6] border-2 border-white items-center justify-center"
-                        >
-                          <Ionicons name="car" size={18} color="#FFFFFF" />
-                        </View>
-                      </>
-                    )}
-                  />
-
-                  {/* ETA & Distance Bar */}
-                  <View className="flex-row items-center justify-between pt-3.5 px-1">
-                    <View>
-                      <Text
-                        className="text-[12px] text-[#5B7C99]"
-                        style={{ fontFamily: "Poppins-Medium" }}
-                      >
-                        ETA
-                      </Text>
-                      <Text
-                        className="text-[20px] text-[#003B73]"
-                        style={{ fontFamily: "Poppins-Bold" }}
-                      >
-                        12 <Text className="text-[14px]">mins</Text>
-                      </Text>
-                    </View>
-
-                    <Text
-                      className="text-[14px] text-[#003B73]"
-                      style={{ fontFamily: "Poppins-SemiBold" }}
-                    >
-                      2.3 km
-                    </Text>
-                  </View>
-                </View>
-
-                {/* Service Details Card */}
-                <View
-                  style={styles.cardShadow}
-                  className="bg-white rounded-2xl p-4 mb-5 border border-[#DCEFFB]"
-                >
-                  <Text
-                    className="text-[14.5px] text-[#003B73] mb-3"
-                    style={{ fontFamily: "Poppins-Bold" }}
-                  >
-                    Service Details
-                  </Text>
-
-                  <View className="flex-row items-center mb-2">
-                    <Ionicons name="water-outline" size={16} color="#0099DF" />
-                    <Text
-                      className="text-[13px] text-[#003B73] ml-2.5"
-                      style={{ fontFamily: "Poppins-Medium" }}
-                    >
-                      Leak Repair
-                    </Text>
-                  </View>
-
-                  <View className="flex-row items-center mb-2">
-                    <Ionicons
-                      name="location-outline"
-                      size={16}
-                      color="#0099DF"
-                    />
-                    <Text
-                      className="text-[13px] text-[#003B73] ml-2.5"
-                      style={{ fontFamily: "Poppins-Medium" }}
-                    >
-                      {trackingBooking.address}
-                    </Text>
-                  </View>
-
-                  <View className="flex-row items-center mb-4">
-                    <Ionicons name="time-outline" size={16} color="#0099DF" />
-                    <Text
-                      className="text-[13px] text-[#5B7C99] ml-2.5"
-                      style={{ fontFamily: "Poppins-Regular" }}
-                    >
-                      {trackingBooking.dateTime}
-                    </Text>
-                  </View>
-
-                  <TouchableOpacity
-                    activeOpacity={0.85}
-                    onPress={() => {
-                      const finished = trackingBooking;
-                      setTrackingBooking(null);
-                      setCompletedBookingForRating(finished);
-                    }}
-                    className="w-full py-2.5 rounded-full bg-[#F0F9FF] border border-[#C6E6FC] items-center"
-                  >
-                    <Text
-                      className="text-[13px] text-[#0099DF]"
-                      style={{ fontFamily: "Poppins-SemiBold" }}
-                    >
-                      Mark Completed & Rate Service
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-
-                {/* 4-Step Progress Stepper: Booked -> On the Way -> In Progress -> Completed */}
-                <View className="px-2 pt-1 pb-4">
-                  <View className="flex-row items-center justify-between">
-                    {TRACKING_STEPS.map((stepLabel, idx) => {
-                      const isDone = idx <= trackingStepIndex;
-                      return (
-                        <React.Fragment key={stepLabel}>
-                          <TouchableOpacity
-                            onPress={() => {
-                              setTrackingStepIndex(idx);
-                              if (idx === 3) {
-                                const finished = trackingBooking;
-                                setTrackingBooking(null);
-                                setCompletedBookingForRating(finished);
-                              }
-                            }}
-                            className="items-center"
-                          >
-                            <View
-                              className={`w-4 h-4 rounded-full items-center justify-center ${
-                                isDone ? "bg-primary" : "bg-[#CBD5E1]"
-                              }`}
-                            >
-                              {isDone && (
-                                <View className="w-1.5 h-1.5 rounded-full bg-white" />
-                              )}
-                            </View>
-                          </TouchableOpacity>
-
-                          {idx < TRACKING_STEPS.length - 1 && (
-                            <View
-                              className={`flex-1 h-1 mx-1 rounded-full ${
-                                idx < trackingStepIndex
-                                  ? "bg-primary"
-                                  : "bg-[#DCEFFB]"
-                              }`}
-                            />
-                          )}
-                        </React.Fragment>
-                      );
-                    })}
-                  </View>
-
-                  <View className="flex-row items-center justify-between mt-2">
-                    {TRACKING_STEPS.map((stepLabel, idx) => {
-                      const isCurrent = idx === trackingStepIndex;
-                      return (
-                        <Text
-                          key={stepLabel}
-                          className={`text-[11px] ${
-                            isCurrent ? "text-[#00A8E8]" : "text-[#64748B]"
-                          }`}
-                          style={{
-                            fontFamily: isCurrent
-                              ? "Poppins-SemiBold"
-                              : "Poppins-Regular",
-                          }}
-                        >
-                          {stepLabel}
-                        </Text>
-                      );
-                    })}
-                  </View>
-
-                  {/* Cancel Booking Action Trigger */}
-                  <TouchableOpacity
-                    activeOpacity={0.7}
-                    onPress={() => {
-                      setCancellingBookingId(trackingBooking.id);
-                      setCancellingArtisanName(trackingBooking.artisanName);
-                    }}
-                    className="items-center py-3 mt-4"
-                  >
-                    <Text
-                      className="text-[12.5px] text-[#EF4444]"
-                      style={{ fontFamily: "Poppins-Medium" }}
-                    >
-                      Cancel this Booking
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              </ScrollView>
-            </View>
-          )}
-        </SafeAreaView>
-      </Modal>
-
-      {/* ============================================================
-          MODAL 2: SERVICE COMPLETED! & 5-STAR REVIEW
-          Matches skilled4-customer-rating-screen-1.png
-         ============================================================ */}
-      <Modal
-        visible={!!completedBookingForRating}
-        animationType="slide"
-        onRequestClose={() => setCompletedBookingForRating(null)}
-      >
-        <SafeAreaView style={styles.safeArea}>
-          <Image
-            source={images.onboardingBg}
-            style={styles.bgOverlay}
-            resizeMode="cover"
-          />
-
-          {completedBookingForRating && (
-            <ScrollView
-              contentContainerStyle={styles.scrollContent}
-              showsVerticalScrollIndicator={false}
-            >
-              {/* Top Back Button */}
-              <View className="pt-2 mb-2">
-                <TouchableOpacity
-                  onPress={() => setCompletedBookingForRating(null)}
-                  className="w-10 h-10 rounded-full bg-white border border-[#D6ECFA] items-center justify-center"
-                >
-                  <Ionicons name="arrow-back" size={20} color="#003B73" />
-                </TouchableOpacity>
-              </View>
-
-              {/* Glowing Checkmark Pin Illustration */}
-              <View className="items-center justify-center my-3 relative">
-                <View className="w-28 h-28 rounded-full bg-[#E1F4FF] items-center justify-center">
-                  <View
-                    style={styles.confirmBtnShadow}
-                    className="w-20 h-20 rounded-full bg-primary border-4 border-[#6BD4FF] items-center justify-center"
-                  >
-                    <Ionicons name="checkmark" size={42} color="#FFFFFF" />
-                  </View>
-                </View>
-                <View className="w-5 h-5 bg-primary rotate-45 -mt-3.5" />
-              </View>
-
-              <Text
-                className="text-[24px] text-[#003B73] text-center mb-1.5"
-                style={{ fontFamily: "Poppins-Bold" }}
-              >
-                Service Completed!
-              </Text>
-              <Text
-                className="text-[13.5px] text-[#5B7C99] text-center px-6 mb-5"
-                style={{ fontFamily: "Poppins-Regular", lineHeight: 20 }}
-              >
-                Your booking with {completedBookingForRating.artisanName} has
-                been successfully completed.
-              </Text>
-
-              {/* Summary Receipt Card */}
-              <View
-                style={styles.cardShadow}
-                className="bg-white rounded-2xl p-4 mb-4 border border-[#DCEFFB]"
-              >
-                {/* Artisan Row */}
-                <View className="flex-row items-center pb-3.5 mb-3.5 border-b border-[#EDF6FC]">
-                  <Image
-                    source={completedBookingForRating.avatar}
-                    className="w-11 h-11 rounded-full bg-primary-50"
-                    resizeMode="cover"
-                  />
-                  <View className="ml-3">
-                    <Text
-                      className="text-[11.5px] text-[#5B7C99]"
-                      style={{ fontFamily: "Poppins-Regular" }}
-                    >
-                      {completedBookingForRating.service === "Plumbing"
-                        ? "Plumber"
-                        : completedBookingForRating.service}
-                    </Text>
-                    <Text
-                      className="text-[14.5px] text-[#003B73]"
-                      style={{ fontFamily: "Poppins-SemiBold" }}
-                    >
-                      {completedBookingForRating.artisanName}
-                    </Text>
-                  </View>
-                </View>
-
-                {/* Date & Time */}
-                <View className="flex-row items-center pb-3.5 mb-3.5 border-b border-[#EDF6FC]">
-                  <View className="w-10 h-10 rounded-full bg-[#F0F9FF] items-center justify-center mr-3">
-                    <Ionicons
-                      name="calendar-outline"
-                      size={18}
-                      color="#003B73"
-                    />
-                  </View>
-                  <View>
-                    <Text
-                      className="text-[11.5px] text-[#5B7C99]"
-                      style={{ fontFamily: "Poppins-Regular" }}
-                    >
-                      Date & Time
-                    </Text>
-                    <Text
-                      className="text-[13.5px] text-[#003B73]"
-                      style={{ fontFamily: "Poppins-Medium" }}
-                    >
-                      {completedBookingForRating.dateTime}
-                    </Text>
-                  </View>
-                </View>
-
-                {/* Location */}
-                <View className="flex-row items-center pb-3.5 mb-3.5 border-b border-[#EDF6FC]">
-                  <View className="w-10 h-10 rounded-full bg-[#F0F9FF] items-center justify-center mr-3">
-                    <Ionicons name="location" size={18} color="#0099DF" />
-                  </View>
-                  <View className="flex-1">
-                    <Text
-                      className="text-[11.5px] text-[#5B7C99]"
-                      style={{ fontFamily: "Poppins-Regular" }}
-                    >
-                      Location
-                    </Text>
-                    <Text
-                      className="text-[13.5px] text-[#003B73]"
-                      style={{ fontFamily: "Poppins-Medium" }}
-                    >
-                      {completedBookingForRating.address}
-                    </Text>
-                  </View>
-                </View>
-
-                {/* Amount Paid */}
-                <View className="flex-row items-center justify-between">
-                  <View className="flex-row items-center">
-                    <View className="w-10 h-10 rounded-full bg-[#F0F9FF] items-center justify-center mr-3">
-                      <MaterialCommunityIcons
-                        name="cash-check"
-                        size={18}
-                        color="#003B73"
-                      />
-                    </View>
-                    <View>
-                      <Text
-                        className="text-[11.5px] text-[#5B7C99]"
-                        style={{ fontFamily: "Poppins-Regular" }}
-                      >
-                        Amount Paid
-                      </Text>
-                      <Text
-                        className="text-[16px] text-[#003B73]"
-                        style={{ fontFamily: "Poppins-Bold" }}
-                      >
-                        {completedBookingForRating.price}
-                      </Text>
-                    </View>
-                  </View>
-
-                  <TouchableOpacity
-                    onPress={() =>
-                      Toast.show({
-                        type: "info",
-                        text1: "Receipt Downloaded",
-                        text2: `Paid ${completedBookingForRating.price} to ${completedBookingForRating.artisanName}`,
-                      })
-                    }
-                  >
-                    <Text
-                      className="text-[12.5px] text-[#00A8E8]"
-                      style={{ fontFamily: "Poppins-SemiBold" }}
-                    >
-                      View Receipt
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-
-              {/* Star Rating Card */}
-              <View
-                style={styles.cardShadow}
-                className="bg-white rounded-2xl p-5 border border-[#DCEFFB] items-center"
-              >
-                <Text
-                  className="text-[14.5px] text-[#003B73] mb-3"
-                  style={{ fontFamily: "Poppins-Bold" }}
-                >
-                  How was your experience?
-                </Text>
-
-                <View className="flex-row items-center justify-center mb-5">
-                  {[1, 2, 3, 4, 5].map((star) => (
-                    <TouchableOpacity
-                      key={star}
-                      onPress={() => setRatingStars(star)}
-                      className="mx-1.5"
-                    >
-                      <Ionicons
-                        name={star <= ratingStars ? "star" : "star-outline"}
-                        size={30}
-                        color="#00A8E8"
-                      />
-                    </TouchableOpacity>
-                  ))}
-                </View>
-
-                <TouchableOpacity
-                  activeOpacity={0.85}
-                  onPress={() => {
-                    setCompletedBookingForRating(null);
-                    Toast.show({
-                      type: "success",
-                      text1: "Thank you for your review!",
-                      text2: `You rated ${completedBookingForRating.artisanName} ${ratingStars} stars.`,
-                    });
-                  }}
-                  style={styles.confirmBtnShadow}
-                  className="w-full bg-primary py-3.5 rounded-full items-center mb-3"
-                >
-                  <Text
-                    className="text-[15px] text-white"
-                    style={{ fontFamily: "Poppins-SemiBold" }}
-                  >
-                    Submit Review
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  onPress={() => setCompletedBookingForRating(null)}
-                >
-                  <Text
-                    className="text-[13.5px] text-[#5B7C99]"
-                    style={{ fontFamily: "Poppins-Medium" }}
-                  >
-                    Skip
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            </ScrollView>
-          )}
-        </SafeAreaView>
-      </Modal>
-
-      {/* ============================================================
-          NEW MODULAR INTERACTION MODALS
-          1. Cancel Booking Modal (Customer)
-          2. Job Status Action Sheet (Artisan)
-          3. Job Completion & PIN Verification Modal (Artisan)
-         ============================================================ */}
-      <CancelBookingModal
-        visible={!!cancellingBookingId}
-        bookingId={cancellingBookingId || undefined}
-        artisanName={cancellingArtisanName}
-        onClose={() => setCancellingBookingId(null)}
-        onConfirmCancel={(reason) => {
-          if (cancellingBookingId) {
-            setCustomerBookings((prev) =>
-              prev.map((b) =>
-                b.id === cancellingBookingId
-                  ? {
-                      ...b,
-                      status: "Cancelled",
-                      tab: "Cancelled" as BookingStatusTab,
-                    }
-                  : b
-              )
-            );
-            Toast.show({
-              type: "success",
-              text1: "Booking Cancelled",
-              text2: `Reason: ${reason}`,
-            });
-            setTrackingBooking(null);
-            setCancellingBookingId(null);
+          if (isAuthenticated && targetBooking?.isLiveApi) {
+            try {
+              const heldPayment = payments.find(
+                (p) =>
+                  p.bookingId === targetBooking.id &&
+                  p.escrowStatus === "held" &&
+                  p.status === "escrowed"
+              );
+              if (heldPayment) {
+                await releaseBookingEscrow(heldPayment.id);
+              }
+              const tagPrefix =
+                submission.tags.length > 0
+                  ? `[${submission.tags.join(", ")}] `
+                  : "";
+              const finalComment =
+                `${tagPrefix}${submission.comment.trim()}`.trim() ||
+                "Great service!";
+              await submitBookingReview({
+                bookingId: targetBooking.id,
+                rating: submission.rating,
+                comment: finalComment,
+              });
+            } catch (err) {
+              showIsland({
+                title: "Review Notice",
+                subtitle:
+                  err instanceof Error
+                    ? err.message
+                    : "Could not submit review right now",
+                tone: "warning",
+              });
+              return;
+            }
           }
+
+          setCelebrateTick((t) => t + 1);
+          showIsland({
+            title: "Review Submitted!",
+            subtitle: "Thank you for rating your pro",
+            tone: "reward",
+          });
         }}
       />
 
       <JobStatusActionModal
-        visible={!!selectedArtisanJobForAction}
-        jobTitle={selectedArtisanJobForAction?.title}
-        clientName={selectedArtisanJobForAction?.clientName}
+        visible={!!selectedArtisanJob}
+        jobTitle={selectedArtisanJob?.service}
+        clientName={selectedArtisanJob?.clientName}
         currentStatus={
-          (selectedArtisanJobForAction?.status as any) || "Confirmed"
+          selectedArtisanJob?.status === "Cancelled"
+            ? "Pending"
+            : (selectedArtisanJob?.status ?? "Confirmed")
         }
-        onClose={() => setSelectedArtisanJobForAction(null)}
+        onClose={() => setSelectedArtisanJob(null)}
         onUpdateStatus={(newStatus) => {
-          if (selectedArtisanJobForAction) {
-            setArtisanBookingsList((prev) =>
-              prev.map((b) =>
-                b.id === selectedArtisanJobForAction.id
-                  ? { ...b, status: newStatus as any }
-                  : b
-              )
-            );
-            Toast.show({
-              type: "success",
-              text1: "Status Updated",
-              text2: `Job marked as "${newStatus}".`,
-            });
-            setSelectedArtisanJobForAction(null);
+          if (selectedArtisanJob) {
+            updateBookingStatus(selectedArtisanJob.id, newStatus);
           }
+          setSelectedArtisanJob(null);
+          showIsland({
+            title: `Status: ${newStatus}`,
+            subtitle: "Client notified in real time",
+            tone: "info",
+          });
         }}
         onRequestCompletionCode={() => {
-          const job = selectedArtisanJobForAction;
-          setSelectedArtisanJobForAction(null);
-          setCompletingArtisanJob(job);
+          const target = selectedArtisanJob;
+          setSelectedArtisanJob(null);
+          if (target) setCompletingArtisanJob(target);
         }}
-        onCallClient={() => {
-          Toast.show({
-            type: "info",
-            text1: "Calling Client",
-            text2: `Dialing ${selectedArtisanJobForAction?.clientName}...`,
-          });
-        }}
+        onCallClient={() =>
+          showIsland({
+            title: `Calling ${selectedArtisanJob?.clientName || "Client"}...`,
+            subtitle: "+234 812 345 6789",
+            icon: "call",
+            tone: "info",
+          })
+        }
         onChatClient={() => {
-          const job = selectedArtisanJobForAction;
-          setSelectedArtisanJobForAction(null);
-          router.push({
-            pathname: "/(tabs)/support",
-            params: {
-              artisanName: job?.clientName,
-              artisanTrade: job?.title,
-            },
-          });
+          setSelectedArtisanJob(null);
+          router.push("/(tabs)/support");
         }}
       />
 
       <JobCompletionModal
         visible={!!completingArtisanJob}
-        jobTitle={completingArtisanJob?.title}
-        clientName={completingArtisanJob?.clientName}
-        expectedPin="5842"
+        jobTitle={completingArtisanJob?.service || "Service Job"}
+        clientName={completingArtisanJob?.clientName || "Client"}
         onClose={() => setCompletingArtisanJob(null)}
         onSuccessCompletion={() => {
           if (completingArtisanJob) {
-            setArtisanBookingsList((prev) =>
-              prev.map((b) =>
-                b.id === completingArtisanJob.id
-                  ? {
-                      ...b,
-                      status: "Completed",
-                      tab: "Completed" as BookingStatusTab,
-                    }
-                  : b
-              )
-            );
-            setCompletingArtisanJob(null);
+            updateBookingStatus(completingArtisanJob.id, "Completed");
           }
+          setCompletingArtisanJob(null);
+          setCelebrateTick((t) => t + 1);
+          showIsland({
+            title: "Job Completed!",
+            subtitle: "Escrow payment released",
+            badgeText: completingArtisanJob?.price ?? "+₦15,000",
+            tone: "reward",
+          });
+        }}
+      />
+
+      <CancelBookingModal
+        visible={!!cancellingBooking}
+        artisanName={cancellingBooking?.artisanName}
+        onClose={() => setCancellingBooking(null)}
+        onConfirmCancel={(reason) => {
+          if (cancellingBooking) {
+            cancelBooking(cancellingBooking.id, reason);
+          }
+          setCancellingBooking(null);
+          showIsland({
+            title: "Booking Cancelled",
+            subtitle: "Escrow refunded to wallet",
+            tone: "warning",
+          });
         }}
       />
     </SafeAreaView>
@@ -1202,73 +804,260 @@ export default function BookingsScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#F4FAFF",
+    backgroundColor: "#EDF5FF",
   },
-  bgOverlay: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    width: "100%",
-    height: "100%",
-    opacity: 0.65,
+  eyebrowText: {
+    fontFamily: "Poppins-Medium",
+    fontSize: 12,
+    color: colors.brand.slate,
   },
-  scrollContent: {
-    paddingHorizontal: 20,
-    paddingBottom: 36,
+  pageTitle: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 28,
+    lineHeight: 34,
+    color: colors.brand.ink,
   },
-  tabPill: {
-    width: "31.5%",
-  },
-  trackingMap: {
-    width: "100%",
-    height: 175,
+  smallGlassPill: {
+    width: 36,
+    height: 36,
     borderRadius: 18,
-    overflow: "hidden",
-    backgroundColor: "#E6F4FC",
+    backgroundColor: "rgba(255,255,255,0.94)",
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorder,
     alignItems: "center",
     justifyContent: "center",
+    ...shadows.card,
   },
-  routeLineSegment: {
+  surfaceSegment: {
+    flexDirection: "row",
+    backgroundColor: "rgba(255,255,255,0.88)",
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorder,
+    padding: 4,
+    ...shadows.card,
+  },
+  surfaceTab: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 8,
+    borderRadius: 999,
+    overflow: "hidden",
+  },
+  surfaceTabText: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 12,
+    marginLeft: 6,
+  },
+  statusPill: {
+    width: "31.5%",
+    paddingVertical: 8,
+    borderRadius: 999,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1.5,
+  },
+  statusPillActive: {
+    backgroundColor: colors.brand.royal,
+    borderColor: colors.brand.royal,
+    ...shadows.blueGlow,
+  },
+  statusPillIdle: {
+    backgroundColor: "rgba(255,255,255,0.9)",
+    borderColor: colors.brand.iceBorder,
+  },
+  statusPillLabel: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 12.5,
+  },
+  scrollContent: {
+    paddingHorizontal: 18,
+    paddingBottom: 118,
+  },
+  emptyCard: {
+    alignItems: "center",
+    padding: 28,
+  },
+  emptyIconCircle: {
+    width: 60,
+    height: 60,
+    borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 12,
+  },
+  emptyTitle: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 17,
+    color: colors.brand.ink,
+    marginBottom: 4,
+  },
+  emptySub: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 13,
+    color: colors.brand.slate,
+    textAlign: "center",
+  },
+  // Physical Action Board (Video 00:33–00:39)
+  actionBoardCard: {
+    backgroundColor: "rgba(255, 255, 255, 0.96)",
+    borderRadius: 34,
+    borderCurve: "continuous",
+    borderWidth: 2,
+    borderColor: "#FFFFFF",
+    padding: 22,
+    paddingRight: 28,
+    position: "relative",
+    ...shadows.raised,
+  },
+  boardSideHandle: {
     position: "absolute",
-    width: 95,
-    height: 4,
-    backgroundColor: "#00A8E8",
-    borderRadius: 2,
-    top: "56%",
-    left: "26%",
-    transform: [{ rotate: "-26deg" }],
+    right: 10,
+    top: 38,
+    width: 8,
+    height: 128,
+    borderRadius: 99,
+    backgroundColor: "#DCEBFF",
+    borderWidth: 1,
+    borderColor: "#FFFFFF",
   },
-  artisanVehicleBadge: {
-    position: "absolute",
-    top: "58%",
-    left: "20%",
+  boardHeroStage: {
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 8,
+    marginBottom: 20,
   },
-  cardShadow: {
-    ...Platform.select({
-      ios: {
-        shadowColor: "#003B73",
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.06,
-        shadowRadius: 10,
-      },
-      android: {
-        elevation: 2,
-      },
-    }),
+  boardAvatarOuter: {
+    width: 138,
+    height: 138,
+    borderRadius: 69,
+    borderWidth: 5,
+    borderColor: "#FFFFFF",
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
+    ...shadows.blueGlow,
   },
-  confirmBtnShadow: {
-    ...Platform.select({
-      ios: {
-        shadowColor: "#0088CC",
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.25,
-        shadowRadius: 10,
-      },
-      android: {
-        elevation: 4,
-      },
-    }),
+  boardAvatarImg: {
+    width: "100%",
+    height: "100%",
+  },
+  boardFloatingPill: {
+    marginTop: -16,
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorder,
+    paddingHorizontal: 14,
+    paddingVertical: 5,
+    ...shadows.card,
+  },
+  boardFloatingText: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 12,
+    color: colors.brand.ink,
+    marginLeft: 5,
+  },
+  boardTitle: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 20,
+    color: colors.brand.ink,
+    flex: 1,
+    marginRight: 10,
+  },
+  boardPrice: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 20,
+    color: colors.brand.royal,
+  },
+  boardQuote: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 13,
+    color: colors.brand.slate,
+  },
+  miniStripRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  miniThumbCard: {
+    flex: 1,
+    backgroundColor: "#F5F9FF",
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorder,
+    paddingVertical: 10,
+    paddingHorizontal: 4,
+    alignItems: "center",
+  },
+  miniThumbActive: {
+    backgroundColor: "#FFFFFF",
+    borderColor: colors.brand.royal,
+    ...shadows.card,
+  },
+  miniThumbCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.brand.iceTint,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 4,
+  },
+  miniThumbPrice: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 10.5,
+    color: colors.brand.ink,
+  },
+  allDoneWrap: {
+    alignItems: "center",
+    paddingVertical: 28,
+  },
+  stickerCluster: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    gap: 12,
+    marginBottom: 20,
+  },
+  doneBadgeOrb: {
+    width: 64,
+    height: 64,
+    borderRadius: 24,
+    borderWidth: 3,
+    borderColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+    ...shadows.blueGlow,
+  },
+  allDoneTitle: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 24,
+    color: colors.brand.ink,
+    marginBottom: 4,
+  },
+  allDoneSub: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 13.5,
+    color: colors.brand.slate,
+    textAlign: "center",
+    marginBottom: 16,
+  },
+  resetBoardBtn: {
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 999,
+    backgroundColor: colors.brand.iceTint,
+    borderWidth: 1,
+    borderColor: colors.brand.iceBorderStrong,
+  },
+  resetBoardBtnText: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 12.5,
+    color: colors.brand.royal,
   },
 });

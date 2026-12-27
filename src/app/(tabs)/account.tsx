@@ -1,161 +1,119 @@
 import { Ionicons } from "@expo/vector-icons";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useFocusEffect, useRouter } from "expo-router";
-import React, { useCallback, useState } from "react";
-import {
-  Image,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import { useRouter } from "expo-router";
+import React, { useState } from "react";
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import Toast from "react-native-toast-message";
-import { images } from "../../constants/images";
+import {
+  AVATAR_BADGE_OPTIONS,
+  AvatarBadgeOption,
+  AvatarBadgePickerModal,
+  NotificationPreferencesModal,
+} from "../../components/modals";
+import { GlossyBackdrop, GlossyCard } from "../../components/motion";
+import { colors, shadows } from "../../constants/theme";
+import { useMarketplace } from "../../context/MarketplaceContext";
+import { useLogoutMutation } from "../../hooks/useAuth";
 import { tokenCache } from "../../lib/tokenCache";
+import { useDynamicIsland } from "../../motion/DynamicIslandContext";
+import { triggerLightHaptic, triggerSelectionHaptic } from "../../motion/haptics";
+import { useMotionSounds } from "../../motion/sounds";
 import { logout } from "../../services/features/customerAuth/customerAuthSlice";
 import { useAppDispatch, useAppSelector } from "../../store/hooks";
 
 const CUSTOMER_MENU_ITEMS = [
-  {
-    id: "bookings",
-    title: "My Bookings",
-    icon: "calendar-outline" as const,
-  },
-  {
-    id: "wallet",
-    title: "Wallet & Payments",
-    icon: "wallet-outline" as const,
-  },
-  {
-    id: "addresses",
-    title: "Addresses",
-    icon: "location-outline" as const,
-  },
-  {
-    id: "reviews",
-    title: "Reviews",
-    icon: "star-outline" as const,
-  },
-  {
-    id: "help",
-    title: "Help & Support",
-    icon: "help-circle-outline" as const,
-  },
-  {
-    id: "settings",
-    title: "Settings",
-    icon: "settings-outline" as const,
-  },
+  { id: "bookings", title: "My Bookings", icon: "calendar-outline" as const },
+  { id: "wallet", title: "Wallet & Payments", icon: "wallet-outline" as const },
+  { id: "saved", title: "Saved Artisans & Services", icon: "heart-outline" as const },
+  { id: "radar", title: "Live Artisan Radar", icon: "map-outline" as const },
+  { id: "activity", title: "Notifications & Activity", icon: "notifications-outline" as const },
+  { id: "notif-prefs", title: "Notification Settings", icon: "options-outline" as const },
+  { id: "addresses", title: "Saved Addresses", icon: "location-outline" as const },
+  { id: "help", title: "Help & Support", icon: "help-circle-outline" as const },
+  { id: "settings", title: "Account Settings", icon: "settings-outline" as const },
 ];
 
 const ARTISAN_MENU_ITEMS = [
-  {
-    id: "edit-profile",
-    title: "Edit Profile",
-    icon: "create-outline" as const,
-  },
-  {
-    id: "skills",
-    title: "Skills & Experience",
-    icon: "construct-outline" as const,
-  },
-  {
-    id: "documents",
-    title: "Documents",
-    icon: "document-text-outline" as const,
-  },
-  {
-    id: "service-area",
-    title: "Service Area",
-    icon: "location-outline" as const,
-  },
-  {
-    id: "notifications",
-    title: "Notification Settings",
-    icon: "notifications-outline" as const,
-  },
-  {
-    id: "help",
-    title: "Help & Support",
-    icon: "help-circle-outline" as const,
-  },
+  { id: "edit-profile", title: "Edit Profile", icon: "create-outline" as const },
+  { id: "skills", title: "Skills & Experience", icon: "construct-outline" as const },
+  { id: "documents", title: "Verification Docs", icon: "document-text-outline" as const },
+  { id: "service-area", title: "Service Area", icon: "location-outline" as const },
+  { id: "notifications", title: "Notifications & Activity", icon: "notifications-outline" as const },
+  { id: "notif-prefs", title: "Notification Settings", icon: "options-outline" as const },
+  { id: "help", title: "Help & Support", icon: "help-circle-outline" as const },
 ];
 
 export default function AccountScreen() {
   const router = useRouter();
   const dispatch = useAppDispatch();
+  const { showIsland } = useDynamicIsland();
+  const { enabled: soundsEnabled, toggle: toggleSounds } = useMotionSounds();
+  const {
+    isAuthenticated,
+    authUser: liveAuthUser,
+    artisanProfile,
+    role,
+    setRole,
+    userName,
+    userEmail,
+  } = useMarketplace();
+  const logoutMutation = useLogoutMutation();
   const authUser = useAppSelector((state) => state.customerAuth.user);
 
-  const [role, setRole] = useState<"customer" | "artisan">("customer");
-  const [displayName, setDisplayName] = useState("Elijah A.");
-  const [displayEmail, setDisplayEmail] = useState("elijah@example.com");
-  const [craftLabel, setCraftLabel] = useState("Plumber");
+  const displayName =
+    liveAuthUser?.name ||
+    authUser?.fullName ||
+    `${authUser?.firstName || ""} ${authUser?.lastName || ""}`.trim() ||
+    userName;
+  const displayEmail = liveAuthUser?.email || authUser?.email || userEmail;
+  const craftLabel = artisanProfile?.trade || "Master Plumber";
 
-  useFocusEffect(
-    useCallback(() => {
-      const loadProfile = async () => {
-        if (authUser?.fullName || authUser?.firstName) {
-          setDisplayName(
-            authUser.fullName ||
-              `${authUser.firstName || ""} ${authUser.lastName || ""}`.trim()
-          );
-          if (authUser.email) {
-            setDisplayEmail(authUser.email);
-          }
-        }
-        try {
-          const raw = await AsyncStorage.getItem("skilled4u_user_draft");
-          if (raw) {
-            const parsed = JSON.parse(raw);
-            if (parsed.role === "artisan" || parsed.role === "customer") {
-              setRole(parsed.role);
-            }
-            if (parsed.fullName) {
-              setDisplayName(parsed.fullName);
-            }
-            if (parsed.email) {
-              setDisplayEmail(parsed.email);
-            }
-            if (parsed.craftCategory) {
-              setCraftLabel(
-                parsed.craftCategory.charAt(0).toUpperCase() +
-                  parsed.craftCategory.slice(1)
-              );
-            }
-          }
-        } catch {
-          // ignore
-        }
-      };
-      loadProfile();
-    }, [authUser])
+  const [showAvatarPicker, setShowAvatarPicker] = useState(false);
+  const [showNotifPrefs, setShowNotifPrefs] = useState(false);
+  const [selectedBadge, setSelectedBadge] = useState<AvatarBadgeOption>(
+    AVATAR_BADGE_OPTIONS[0]
   );
 
-  const handleToggleRole = async () => {
+  const handleToggleRole = () => {
+    triggerSelectionHaptic();
+    if (isAuthenticated) {
+      showIsland({
+        title: "Account Role Locked",
+        subtitle: "Each email is bound to one role. Sign out to switch accounts.",
+        tone: "info",
+      });
+      return;
+    }
     const nextRole = role === "customer" ? "artisan" : "customer";
     setRole(nextRole);
-    try {
-      const raw = await AsyncStorage.getItem("skilled4u_user_draft");
-      const existing = raw ? JSON.parse(raw) : {};
-      await AsyncStorage.setItem(
-        "skilled4u_user_draft",
-        JSON.stringify({ ...existing, role: nextRole })
-      );
-    } catch {
-      // ignore
-    }
+    showIsland({
+      title: nextRole === "artisan" ? "Artisan Mode" : "Client Mode",
+      subtitle: "Profile & tabs switched",
+      tone: "info",
+    });
   };
 
   const handleMenuPress = (id: string) => {
+    triggerLightHaptic();
     switch (id) {
       case "bookings":
         router.push("/(tabs)/jobs");
         break;
       case "wallet":
         router.push("/(tabs)/market");
+        break;
+      case "saved":
+        router.push("/saved" as any);
+        break;
+      case "radar":
+        router.push("/explore" as any);
+        break;
+      case "activity":
+      case "notifications":
+        router.push("/notifications" as any);
+        break;
+      case "notif-prefs":
+        setShowNotifPrefs(true);
         break;
       case "addresses":
       case "service-area":
@@ -175,17 +133,27 @@ export default function AccountScreen() {
         router.push("/(tabs)/support");
         break;
       default:
-        Toast.show({
-          type: "info",
-          text1: "Profile Updated",
-          text2: "All documents and reviews are verified.",
+        showIsland({
+          title: "Verified & Up to Date",
+          subtitle: "All documents and ratings synced",
+          tone: "success",
         });
     }
   };
 
   const handleLogOut = async () => {
+    try {
+      await logoutMutation.mutateAsync();
+    } catch {
+      // ignore network failure on sign-out
+    }
     dispatch(logout());
     await tokenCache.deleteToken("userToken");
+    showIsland({
+      title: "Signed Out",
+      subtitle: "See you next time on Skilled4U",
+      tone: "info",
+    });
     router.replace("/(auth)/sign-in");
   };
 
@@ -194,185 +162,217 @@ export default function AccountScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
-      <Image
-        source={images.onboardingBg}
-        style={styles.bgOverlay}
-        resizeMode="cover"
-      />
+      <GlossyBackdrop variant="app" />
 
-      {/* Top Header */}
+      {/* Header */}
       <View className="flex-row items-center justify-between px-5 pt-2 pb-3">
-        <View className="flex-row items-center">
-          <TouchableOpacity
-            onPress={() => router.push("/(tabs)")}
-            className="w-10 h-10 rounded-full bg-white border border-[#D6ECFA] items-center justify-center mr-3"
-          >
-            <Ionicons name="arrow-back" size={20} color="#003B73" />
-          </TouchableOpacity>
-          <Text
-            className="text-[20px] text-[#003B73]"
-            style={{ fontFamily: "Poppins-Bold" }}
-          >
-            My Profile
+        <View>
+          <Text style={styles.eyebrow}>
+            {role === "artisan" ? "Artisan Account" : "Client Account"}
           </Text>
+          <Text style={styles.pageTitle}>Profile</Text>
         </View>
 
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={handleToggleRole}
-          className="flex-row items-center bg-white border border-[#D6ECFA] px-3 py-1.5 rounded-full"
-        >
-          <Ionicons name="swap-horizontal" size={13} color="#00A8E8" />
-          <Text
-            className="text-[11px] text-[#003B73] ml-1"
-            style={{ fontFamily: "Poppins-Medium" }}
-          >
-            {role === "artisan" ? "Artisan Profile" : "Customer Profile"}
+        <Pressable onPress={handleToggleRole} style={styles.roleSwitchPill}>
+          <Ionicons name="swap-horizontal" size={14} color={colors.brand.royal} />
+          <Text style={styles.roleSwitchText}>
+            {role === "artisan" ? "Artisan" : "Client"}
           </Text>
-        </TouchableOpacity>
+        </Pressable>
       </View>
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Profile Header Card */}
-        {role === "artisan" ? (
-          /* ============================================================
-             ARTISAN PROFILE CARD (Screen 8: Profile & Settings)
-             ============================================================ */
-          <View
-            style={styles.cardShadow}
-            className="bg-white rounded-2xl p-4 mb-4 border border-[#DCEFFB] flex-row items-center"
-          >
-            <View className="w-18 h-18 rounded-full overflow-hidden bg-primary-50 border-2 border-[#B8E2F8]">
+        {/* Glossy Blue Hero Profile Card */}
+        <GlossyCard
+          variant="blue"
+          onPress={() => setShowAvatarPicker(true)}
+          style={{ marginBottom: 18 }}
+          contentStyle={styles.profileHeroBody}
+        >
+          <View style={styles.profileAvatarRing}>
+            <LinearGradient
+              colors={[...selectedBadge.gradient]}
+              style={StyleSheet.absoluteFill}
+            />
+            {selectedBadge.image ? (
               <Image
-                source={images.artisanEmeka}
-                className="w-full h-full"
+                source={selectedBadge.image}
+                style={styles.profileAvatarImg}
                 resizeMode="cover"
               />
-            </View>
+            ) : (
+              <Ionicons
+                name={selectedBadge.icon ?? "person"}
+                size={30}
+                color="#FFFFFF"
+              />
+            )}
+          </View>
 
-            <View className="ml-4 flex-1">
-              <Text
-                className="text-[18px] text-[#003B73]"
-                style={{ fontFamily: "Poppins-Bold" }}
-              >
-                {displayName === "Elijah A." ? "Emeka Okafor" : displayName}
-              </Text>
-              <Text
-                className="text-[13px] text-[#5B7C99] mb-1"
-                style={{ fontFamily: "Poppins-Medium" }}
-              >
-                {craftLabel}
-              </Text>
+          <View className="flex-1 ml-4">
+            <Text style={styles.heroName} numberOfLines={1}>
+              {role === "artisan" && displayName === "Elijah A."
+                ? "Emeka Okafor"
+                : displayName}
+            </Text>
+            <Text style={styles.heroSub} numberOfLines={1}>
+              {role === "artisan" ? craftLabel : displayEmail}
+            </Text>
 
-              <View className="flex-row items-center mb-1.5">
-                <Ionicons name="star" size={14} color="#F59E0B" />
-                <Text
-                  className="text-[12.5px] text-[#003B73] ml-1"
-                  style={{ fontFamily: "Poppins-Bold" }}
-                >
-                  4.8
-                </Text>
-                <Text
-                  className="text-[12px] text-[#5B7C99] ml-1"
-                  style={{ fontFamily: "Poppins-Regular" }}
-                >
-                  (124 reviews)
-                </Text>
-              </View>
-
-              <View className="flex-row items-center self-start bg-[#E8F8F0] border border-[#B2F0D2] px-2.5 py-0.5 rounded-full">
-                <Ionicons name="checkmark-circle" size={12} color="#10B981" />
-                <Text
-                  className="text-[11px] text-[#059669] ml-1"
-                  style={{ fontFamily: "Poppins-SemiBold" }}
-                >
-                  Verified
+            <View className="flex-row items-center mt-2">
+              <View style={styles.verifiedGlassPill}>
+                <Ionicons name="checkmark-circle" size={13} color="#FFFFFF" />
+                <Text style={styles.verifiedGlassText}>
+                  {role === "artisan" ? "4.9★ Verified Pro" : "Verified Member"}
                 </Text>
               </View>
             </View>
           </View>
-        ) : (
-          /* ============================================================
-             CUSTOMER PROFILE CARD
-             Matches skilled4-customer-profile-and-Settings-screen-.png
-             ============================================================ */
-          <View
-            style={styles.cardShadow}
-            className="bg-white rounded-2xl p-4 mb-4 border border-[#DCEFFB] flex-row items-center"
-          >
-            <View className="w-16 h-16 rounded-full overflow-hidden bg-primary-50 border-2 border-[#B8E2F8]">
-              <Image
-                source={images.artisanTunde}
-                className="w-full h-full"
-                resizeMode="cover"
+
+          <View style={styles.editBadgeBtn}>
+            <Ionicons name="sparkles" size={16} color="#FFFFFF" />
+          </View>
+        </GlossyCard>
+
+        {/* Motion Sounds Preference Toggle */}
+        <GlossyCard
+          variant="white"
+          borderRadius={20}
+          onPress={() => {
+            triggerSelectionHaptic();
+            toggleSounds();
+            showIsland({
+              title: soundsEnabled ? "Motion Sounds Muted" : "Motion Sounds On",
+              subtitle: soundsEnabled
+                ? "Haptics remain active"
+                : "Tactile UI audio enabled",
+              icon: soundsEnabled ? "volume-mute" : "volume-high",
+              tone: "info",
+            });
+          }}
+          style={{ marginBottom: 12 }}
+          contentStyle={styles.menuRow}
+        >
+          <View className="flex-row items-center">
+            <View style={styles.menuIconWrap}>
+              <Ionicons
+                name={soundsEnabled ? "volume-high-outline" : "volume-mute-outline"}
+                size={19}
+                color={colors.brand.royal}
               />
             </View>
-
-            <View className="ml-4 flex-1">
+            <View>
+              <Text style={styles.menuTitle}>Motion Sounds</Text>
               <Text
-                className="text-[18px] text-[#003B73]"
-                style={{ fontFamily: "Poppins-Bold" }}
+                style={{
+                  fontFamily: "Poppins-Regular",
+                  fontSize: 11.5,
+                  color: colors.brand.slate,
+                }}
               >
-                {displayName}
-              </Text>
-              <Text
-                className="text-[13px] text-[#5B7C99] mt-0.5"
-                style={{ fontFamily: "Poppins-Regular" }}
-              >
-                {displayEmail}
+                Tactile audio feedback for animations
               </Text>
             </View>
           </View>
-        )}
+          <View
+            style={{
+              paddingHorizontal: 12,
+              paddingVertical: 5,
+              borderRadius: 999,
+              backgroundColor: soundsEnabled
+                ? colors.brand.royal
+                : colors.brand.iceTint,
+            }}
+          >
+            <Text
+              style={{
+                fontFamily: "Poppins-SemiBold",
+                fontSize: 11.5,
+                color: soundsEnabled ? "#FFFFFF" : colors.brand.slate,
+              }}
+            >
+              {soundsEnabled ? "ON" : "OFF"}
+            </Text>
+          </View>
+        </GlossyCard>
 
-        {/* Menu Items List */}
+        {/* Glossy White Menu Cards */}
         <View className="mb-3">
           {menuItems.map((item) => (
-            <TouchableOpacity
+            <GlossyCard
               key={item.id}
-              activeOpacity={0.82}
+              variant="white"
+              borderRadius={20}
               onPress={() => handleMenuPress(item.id)}
-              style={styles.cardShadow}
-              className="bg-white rounded-2xl p-4 mb-2.5 border border-[#DCEFFB] flex-row items-center justify-between"
+              style={{ marginBottom: 10 }}
+              contentStyle={styles.menuRow}
             >
               <View className="flex-row items-center">
-                <View className="w-9 h-9 rounded-xl bg-[#F0F9FF] items-center justify-center mr-3">
-                  <Ionicons name={item.icon} size={20} color="#003B73" />
+                <View style={styles.menuIconWrap}>
+                  <Ionicons
+                    name={item.icon}
+                    size={19}
+                    color={colors.brand.royal}
+                  />
                 </View>
-                <Text
-                  className="text-[14.5px] text-[#003B73]"
-                  style={{ fontFamily: "Poppins-Medium" }}
-                >
-                  {item.title}
-                </Text>
+                <Text style={styles.menuTitle}>{item.title}</Text>
               </View>
-
-              <Ionicons name="chevron-forward" size={18} color="#7A9BB8" />
-            </TouchableOpacity>
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color={colors.brand.muted}
+              />
+            </GlossyCard>
           ))}
         </View>
 
-        {/* Log Out Card */}
-        <TouchableOpacity
-          activeOpacity={0.85}
+        {/* Log Out */}
+        <GlossyCard
+          variant="white"
+          borderRadius={20}
           onPress={handleLogOut}
-          style={styles.cardShadow}
-          className="bg-white rounded-2xl p-4 border border-[#DCEFFB] flex-row items-center"
+          contentStyle={styles.menuRow}
         >
-          <View className="w-9 h-9 rounded-xl bg-[#FEE2E2] items-center justify-center mr-3">
-            <Ionicons name="log-out-outline" size={20} color="#EF4444" />
+          <View className="flex-row items-center">
+            <View style={styles.logoutIconWrap}>
+              <Ionicons
+                name="log-out-outline"
+                size={19}
+                color={colors.semantic.error}
+              />
+            </View>
+            <Text style={styles.logoutText}>Log Out</Text>
           </View>
-          <Text
-            className="text-[14.5px] text-[#EF4444]"
-            style={{ fontFamily: "Poppins-SemiBold" }}
-          >
-            Log Out
-          </Text>
-        </TouchableOpacity>
+          <Ionicons
+            name="chevron-forward"
+            size={18}
+            color={colors.semantic.error}
+          />
+        </GlossyCard>
       </ScrollView>
+
+      <AvatarBadgePickerModal
+        visible={showAvatarPicker}
+        selectedId={selectedBadge.id}
+        onClose={() => setShowAvatarPicker(false)}
+        onConfirm={(opt) => {
+          setSelectedBadge(opt);
+          showIsland({
+            title: "Badge Updated",
+            subtitle: `${opt.label} saved to profile`,
+            avatar: opt.image,
+            tone: "success",
+          });
+        }}
+      />
+
+      <NotificationPreferencesModal
+        visible={showNotifPrefs}
+        onClose={() => setShowNotifPrefs(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -380,33 +380,124 @@ export default function AccountScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#F4FAFF",
+    backgroundColor: "#EDF5FF",
   },
-  bgOverlay: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    width: "100%",
-    height: "100%",
-    opacity: 0.65,
+  eyebrow: {
+    fontFamily: "Poppins-Medium",
+    fontSize: 12,
+    color: colors.brand.slate,
+  },
+  pageTitle: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 28,
+    lineHeight: 34,
+    color: colors.brand.ink,
+  },
+  roleSwitchPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "rgba(255,255,255,0.94)",
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorder,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    ...shadows.card,
+  },
+  roleSwitchText: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 12,
+    color: colors.brand.ink,
+    marginLeft: 5,
   },
   scrollContent: {
-    paddingHorizontal: 20,
-    paddingBottom: 36,
+    paddingHorizontal: 18,
+    paddingBottom: 118,
   },
-  cardShadow: {
-    ...Platform.select({
-      ios: {
-        shadowColor: "#003B73",
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.06,
-        shadowRadius: 10,
-      },
-      android: {
-        elevation: 2,
-      },
-    }),
+  profileHeroBody: {
+    flexDirection: "row",
+    alignItems: "center",
+    padding: 18,
+  },
+  profileAvatarRing: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    borderWidth: 3,
+    borderColor: "rgba(255,255,255,0.9)",
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  profileAvatarImg: {
+    width: "100%",
+    height: "100%",
+  },
+  heroName: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 19,
+    color: "#FFFFFF",
+  },
+  heroSub: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 12.5,
+    color: "rgba(235, 245, 255, 0.88)",
+  },
+  verifiedGlassPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "rgba(255,255,255,0.2)",
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  verifiedGlassText: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 11,
+    color: "#FFFFFF",
+    marginLeft: 5,
+  },
+  editBadgeBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: "rgba(255,255,255,0.22)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  menuRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 15,
+    paddingVertical: 14,
+  },
+  menuIconWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 13,
+    backgroundColor: colors.brand.iceTint,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 13,
+  },
+  menuTitle: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 14.5,
+    color: colors.brand.ink,
+  },
+  logoutIconWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 13,
+    backgroundColor: colors.semantic.errorBg,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 13,
+  },
+  logoutText: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 14.5,
+    color: colors.semantic.error,
   },
 });

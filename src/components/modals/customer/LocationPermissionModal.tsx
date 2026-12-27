@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { Text, TouchableOpacity, View } from "react-native";
 import { BaseBottomSheet } from "../common/BaseBottomSheet";
+import { GlossyButton } from "../../motion/GlossyButton";
 
 interface LocationPermissionModalProps {
   visible: boolean;
@@ -41,31 +42,20 @@ export function LocationPermissionModal({
           available in your area.
         </Text>
 
-        <TouchableOpacity
-          className="w-full bg-[#00A8E8] py-3.5 rounded-full mb-3 items-center shadow-sm"
+        <GlossyButton
+          title="Allow Location Access"
+          variant="blue"
+          size="md"
           onPress={onRequestPermission}
-          activeOpacity={0.85}
-        >
-          <Text
-            className="text-white text-center text-[15px]"
-            style={{ fontFamily: "Poppins-SemiBold" }}
-          >
-            Allow Location Access
-          </Text>
-        </TouchableOpacity>
+          style={{ marginBottom: 10 }}
+        />
 
-        <TouchableOpacity
-          className="w-full py-2.5 items-center"
+        <GlossyButton
+          title="Not Now"
+          variant="whiteBlue"
+          size="md"
           onPress={onSkip}
-          activeOpacity={0.7}
-        >
-          <Text
-            className="text-[#7A9BB8] text-center text-[14px]"
-            style={{ fontFamily: "Poppins-Medium" }}
-          >
-            Not Now
-          </Text>
-        </TouchableOpacity>
+        />
       </View>
     </BaseBottomSheet>
   );

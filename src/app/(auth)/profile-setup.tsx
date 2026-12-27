@@ -16,10 +16,18 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import Toast from "react-native-toast-message";
 
+import {
+  useArtisanOnboardingMutation,
+  useCustomerOnboardingMutation,
+} from "@/hooks/useAuth";
+import { useMarketplace } from "@/context/MarketplaceContext";
 import { Button } from "../../components/Button";
 import { LocationAutocomplete } from "../../components/LocationAutocomplete";
 import { ModalSelector } from "../../components/ModalSelector";
+import { CelebrationBurst, GlossyBackdrop, GlossyButton } from "../../components/motion";
 import { SelectField } from "../../components/SelectField";
+import { colors, gradients, shadows } from "../../constants/theme";
+import { LinearGradient } from "expo-linear-gradient";
 import {
   ARTISAN_CRAFT_CATEGORIES,
   ARTISAN_SKILLS_OPTIONS,
@@ -47,7 +55,11 @@ export default function ProfileSetupScreen() {
     phoneCode?: string;
     phoneNumber?: string;
   }>();
-  const isLoading = false;
+  const { isAuthenticated, authUser } = useMarketplace();
+  const customerOnboardingMutation = useCustomerOnboardingMutation();
+  const artisanOnboardingMutation = useArtisanOnboardingMutation();
+  const isLoading =
+    customerOnboardingMutation.isPending || artisanOnboardingMutation.isPending;
 
   const [mode, setMode] = useState<"artisan" | "customer">(
     params.role === "artisan" ? "artisan" : "customer"
@@ -190,17 +202,42 @@ export default function ProfileSetupScreen() {
 
     if (artisanStep === 3) {
       const finalAddress = address.trim() || "Wuse 2, Abuja";
+      const cityPart =
+        finalAddress.split(",").slice(-1)[0]?.trim() || "Abuja (Wuse II)";
+      const selectedCraftMeta = ARTISAN_CRAFT_CATEGORIES.find(
+        (c) => c.id === selectedCraft
+      );
+      const tradeTitle = selectedCraftMeta?.title || selectedCraft || "Plumber";
+      const formattedPhone = phoneNumber
+        ? `${phoneCode}${phoneNumber}`
+        : authUser?.phone || "+234 803 000 0000";
+
       setIsSubmittingArtisan(true);
       await saveLocationLocally(finalAddress);
 
       try {
+        if (isAuthenticated) {
+          await artisanOnboardingMutation.mutateAsync({
+            step: "trade_profile",
+            name: fullName.trim() || authUser?.name || undefined,
+            phone: formattedPhone,
+            trade: tradeTitle,
+            city: cityPart,
+            address: finalAddress,
+            latitude: coords.lat,
+            longitude: coords.lon,
+            skills: selectedSkills,
+            about: `Verified ${tradeTitle} specialist (${experienceLevel || "3 - 5 years"} experience) serving ${cityPart}.`,
+          });
+        }
+
         await AsyncStorage.setItem(
           "skilled4u_user_draft",
           JSON.stringify({
             craftCategory: selectedCraft,
-            fullName: fullName || "Artisan Pro",
-            phoneNumber: phoneNumber ? `${phoneCode}${phoneNumber}` : "",
-            email: email || "",
+            fullName: fullName || authUser?.name || "Artisan Pro",
+            phoneNumber: formattedPhone,
+            email: email || authUser?.email || "",
             address: finalAddress,
             serviceRadius: serviceRadius || "5 km",
             skills: selectedSkills,
@@ -209,18 +246,23 @@ export default function ProfileSetupScreen() {
             role: "artisan",
           })
         );
-      } catch {
-        // ignore storage errors
+        setArtisanStep(4);
+      } catch (err) {
+        Toast.show({
+          type: "error",
+          text1: "Could Not Save Profile",
+          text2:
+            err instanceof Error ? err.message : "Please try again shortly.",
+        });
       } finally {
         setIsSubmittingArtisan(false);
-        setArtisanStep(4);
       }
       return;
     }
 
     // Step 4 -> Go to Dashboard
     // @ts-ignore
-    router.replace("/(tabs)");
+    router.replace("/(tabs)?role=artisan");
   };
 
   const handleArtisanBack = () => {
@@ -244,14 +286,29 @@ export default function ProfileSetupScreen() {
     }
 
     const finalAddress = address.trim();
+    const cityPart =
+      finalAddress.split(",").slice(-1)[0]?.trim() || "Abuja (Wuse II)";
+    const formattedPhone = phoneNumber.trim()
+      ? `${phoneCode}${phoneNumber.trim()}`
+      : authUser?.phone || "+234 803 000 0000";
+
     await saveLocationLocally(finalAddress);
 
     try {
+      if (isAuthenticated) {
+        await customerOnboardingMutation.mutateAsync({
+          name: fullName.trim() || authUser?.name || undefined,
+          phone: formattedPhone,
+          city: cityPart,
+          address: finalAddress,
+        });
+      }
+
       await AsyncStorage.setItem(
         "skilled4u_user_draft",
         JSON.stringify({
-          fullName: fullName || "Skilled4U Client",
-          email,
+          fullName: fullName || authUser?.name || "Skilled4U Client",
+          email: email || authUser?.email || "",
           phoneCode,
           phoneNumber,
           address: finalAddress,
@@ -260,17 +317,22 @@ export default function ProfileSetupScreen() {
           role: "customer",
         })
       );
-    } catch {
-      // ignore storage errors
-    }
 
-    Toast.show({
-      type: "success",
-      text1: "Profile Ready!",
-      text2: `Showing artisans near ${finalAddress.split(",")[0]}.`,
-    });
-    // @ts-ignore
-    router.replace("/(tabs)");
+      Toast.show({
+        type: "success",
+        text1: "Profile Ready!",
+        text2: `Showing artisans near ${finalAddress.split(",")[0]}.`,
+      });
+      // @ts-ignore
+      router.replace("/(tabs)?role=customer");
+    } catch (err) {
+      Toast.show({
+        type: "error",
+        text1: "Onboarding Failed",
+        text2:
+          err instanceof Error ? err.message : "Could not save your profile.",
+      });
+    }
   };
 
   const renderCategoryIcon = (item: OnboardingServiceItem) => {
@@ -329,6 +391,7 @@ export default function ProfileSetupScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
+      <GlossyBackdrop variant="onboarding" animatedOrbs />
       <Stack.Screen options={{ headerShown: false }} />
       <KeyboardAvoidingView
         style={{ flex: 1 }}
@@ -388,7 +451,7 @@ export default function ProfileSetupScreen() {
                         {email || `${phoneCode} ${phoneNumber}`}
                       </Text>
                     </View>
-                    <Ionicons name="checkmark-circle" size={18} color="#10B981" />
+                    <Ionicons name="checkmark-circle" size={18} color="#1664F6" />
                   </View>
                 ) : null}
 
@@ -721,42 +784,39 @@ export default function ProfileSetupScreen() {
             {artisanStep === 4 && (
               <View className="flex-1 px-6 pb-8 justify-center items-center">
                 <View className="w-56 h-56 items-center justify-center relative mb-4">
-                  <View className="absolute top-6 left-10 w-3 h-3 rounded-full bg-[#00A8E8]/60" />
-                  <View className="absolute top-4 right-12 w-3.5 h-3.5 rounded-sm bg-[#0099DF] rotate-45" />
-                  <View className="absolute bottom-10 left-8 w-3 h-3 rounded-sm bg-[#20BDFF] rotate-12" />
-                  <View className="absolute bottom-8 right-10 w-3.5 h-3.5 rounded-full bg-[#00A8E8]/75" />
-                  <View className="absolute top-1/2 left-4 w-2.5 h-2.5 rounded-full bg-[#66CFFF]" />
-                  <View className="absolute top-1/3 right-4 w-3 h-3 rounded-sm bg-[#38C8FF] rotate-45" />
-
-                  <View className="w-36 h-36 rounded-full bg-[#E1F4FF] items-center justify-center">
-                    <View
+                  <CelebrationBurst triggerKey={4} />
+                  <View className="w-36 h-36 rounded-full bg-[#DCEBFF] items-center justify-center">
+                    <LinearGradient
+                      colors={[...gradients.glossyBlue]}
                       style={styles.pinShadow}
-                      className="w-28 h-28 rounded-full bg-[#00A8E8] border-4 border-[#66D3FF] items-center justify-center"
+                      className="w-28 h-28 rounded-full border-4 border-white items-center justify-center overflow-hidden"
                     >
                       <Ionicons name="checkmark" size={56} color="#FFFFFF" />
-                    </View>
+                    </LinearGradient>
                   </View>
                 </View>
 
                 <Text
-                  className="text-[28px] text-[#003B73] text-center mb-3"
+                  className="text-[28px] text-[#071A38] text-center mb-3"
                   style={{ fontFamily: "Poppins-Bold" }}
                 >
                   You&apos;re All Set!
                 </Text>
 
                 <Text
-                  className="text-[14px] text-[#5B7C99] text-center px-3 mb-8"
+                  className="text-[14px] text-[#567299] text-center px-3 mb-8"
                   style={{ fontFamily: "Poppins-Regular", lineHeight: 22 }}
                 >
                   Your artisan profile has been created{"\n"}and is ready to
                   connect you with{"\n"}nearby clients in your area.
                 </Text>
 
-                <Button
+                <GlossyButton
                   title="Go to Dashboard"
+                  variant="blue"
+                  rightIcon="arrow-forward"
                   onPress={handleArtisanNext}
-                  className="mb-6"
+                  style={{ marginBottom: 20 }}
                 />
 
                 <View className="flex-row items-center justify-center">
@@ -854,7 +914,7 @@ export default function ProfileSetupScreen() {
                   >
                     {fullName || "Welcome to Skilled4U"}
                   </Text>
-                  <Ionicons name="checkmark-circle" size={16} color="#10B981" />
+                  <Ionicons name="checkmark-circle" size={16} color="#1664F6" />
                 </View>
 
                 {email ? (
@@ -966,11 +1026,11 @@ export default function ProfileSetupScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#F4FAFF",
+    backgroundColor: "#EBF4FF",
   },
   scrollContent: {
     flexGrow: 1,
-    paddingHorizontal: 24,
+    paddingHorizontal: 22,
     paddingBottom: 28,
   },
   craftCard: {
@@ -981,29 +1041,9 @@ const styles = StyleSheet.create({
     width: "48.5%",
   },
   cardShadow: {
-    ...Platform.select({
-      ios: {
-        shadowColor: "#003B73",
-        shadowOffset: { width: 0, height: 3 },
-        shadowOpacity: 0.05,
-        shadowRadius: 8,
-      },
-      android: {
-        elevation: 2,
-      },
-    }),
+    ...shadows.card,
   },
   pinShadow: {
-    ...Platform.select({
-      ios: {
-        shadowColor: "#0088CC",
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.3,
-        shadowRadius: 12,
-      },
-      android: {
-        elevation: 6,
-      },
-    }),
+    ...shadows.blueGlow,
   },
 });

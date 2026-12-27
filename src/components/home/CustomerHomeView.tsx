@@ -1,10 +1,10 @@
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
-import React, { useEffect, useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   Image,
-  Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,23 +12,36 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import Toast from "react-native-toast-message";
-import { images } from "../../constants/images";
-import { Artisan, ARTISANS } from "../../data/artisans";
-import {
-  Category,
-  CUSTOMER_ONBOARDING_SERVICES,
-  POPULAR_CATEGORIES,
-} from "../../data/categories";
+import { colors, gradients, shadows } from "../../constants/theme";
+import { AppNotification, useMarketplace } from "../../context/MarketplaceContext";
+import { ARTISAN_JOB_REQUESTS, Artisan, ARTISANS } from "../../data/artisans";
+import { Category, CUSTOMER_ONBOARDING_SERVICES } from "../../data/categories";
+import { useSavedItems } from "../../hooks/useSavedItems";
+import { useDynamicIsland } from "../../motion/DynamicIslandContext";
+import { triggerLightHaptic, triggerSelectionHaptic } from "../../motion/haptics";
+import { playMotionSound } from "../../motion/sounds";
 import { InteractiveMapCanvas } from "../location/InteractiveMapCanvas";
 import {
-  ArtisanQuickViewModal,
+  AVATAR_BADGE_OPTIONS,
+  AvatarBadgeOption,
+  AvatarBadgePickerModal,
   BookingScheduleData,
   BookingSummaryModal,
-  LiveTrackingModal,
+  DEFAULT_SMART_FILTERS,
+  EmergencyUrgentModal,
+  NotificationDetailModal,
+  NotificationPreferencesModal,
+  PromoOffersModal,
   ScheduleBookingModal,
-  TrackingData,
+  SmartFilterModal,
+  SmartFilterState,
 } from "../modals";
+import {
+  CelebrationBurst,
+  GlossyCard,
+  GlossyTopDrawer,
+  TopDrawerNotificationItem,
+} from "../motion";
 
 interface CustomerHomeViewProps {
   customerName?: string;
@@ -40,1044 +53,988 @@ interface CustomerHomeViewProps {
   onSwitchRole: (nextRole: "customer" | "artisan") => void;
 }
 
-const CUSTOMER_QUICK_ACTIONS = [
+const INSTANT_SERVICE_PACKAGES = [
   {
-    id: "book-service",
-    label: "Book Pro",
-    iconName: "hammer-wrench" as const,
-    iconFamily: "MaterialCommunityIcons" as const,
+    id: "job-1",
+    brand: "Skilled4U Express",
+    location: "Abuja • Verified",
+    title: "Emergency Pipe & Leak Fix",
+    priceRange: "₦12,000 – ₦20,000 / job",
+    proCount: "+12",
+    icon: "water" as const,
+    tags: ["Same Day", "Escrow Safe", "Insured"],
   },
   {
-    id: "my-bookings",
-    label: "My Bookings",
-    iconName: "calendar-check-outline" as const,
-    iconFamily: "MaterialCommunityIcons" as const,
+    id: "job-2",
+    brand: "Certified Electrical",
+    location: "Wuse 2 • Verified",
+    title: "Inverter & Fan Installation",
+    priceRange: "₦10,000 – ₦18,000 / job",
+    proCount: "+9",
+    icon: "flash" as const,
+    tags: ["Urgent", "Certified", "Tools Ready"],
   },
   {
-    id: "track-pro",
-    label: "Live Track",
-    iconName: "map-marker-path" as const,
-    iconFamily: "MaterialCommunityIcons" as const,
-  },
-  {
-    id: "wallet",
-    label: "Wallet",
-    iconName: "wallet-outline" as const,
-    iconFamily: "Ionicons" as const,
+    id: "job-3",
+    brand: "Cooling Specialists",
+    location: "Gwarinpa • Verified",
+    title: "Full Split AC Servicing",
+    priceRange: "₦14,000 – ₦22,000 / job",
+    proCount: "+7",
+    icon: "snow" as const,
+    tags: ["Gas Refill", "Warranty", "4.9★"],
   },
 ];
 
-const MAP_PIN_POSITIONS = [
-  { top: "24%", left: "26%" },
-  { top: "22%", left: "62%" },
-  { top: "42%", left: "48%" },
-  { top: "58%", left: "22%" },
-  { top: "54%", left: "72%" },
-] as const;
-
-const DEFAULT_ACTIVE_BOOKING: TrackingData = {
-  id: "cb-1",
-  artisanName: "Emeka Okafor",
-  artisanTrade: "Master Plumber",
-  service: "Plumbing Repair",
-  avatar: images.artisanEmeka,
-  status: "On the Way",
-  etaMinutes: 12,
-  securityCode: "4921",
-  address: "12 Freedom Street, Abuja",
-  price: "₦15,000",
-};
-
 export function CustomerHomeView({
-  customerName = "Sarah Okafor",
   locationTitle,
   coords,
   onCoordsChange,
   onEditLocation,
-  onCategoryPress,
   onSwitchRole,
 }: CustomerHomeViewProps) {
+  const { showIsland } = useDynamicIsland();
+  const {
+    artisans,
+    activeBooking,
+    customerBalance,
+    notifications,
+    clearAllNotifications,
+    dismissNotification,
+    markNotificationRead,
+  } = useMarketplace();
+  const {
+    savedArtisanIds,
+    isArtisanSaved,
+    isJobSaved,
+    toggleSavedArtisan,
+    toggleSavedJob,
+  } = useSavedItems();
+
   const [selectedServiceFilter, setSelectedServiceFilter] =
     useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [showSearchInput, setShowSearchInput] = useState(false);
-  const [selectedArtisan, setSelectedArtisan] = useState<Artisan | null>(null);
+  const [filters, setFilters] = useState<SmartFilterState>(DEFAULT_SMART_FILTERS);
   const [bookingArtisan, setBookingArtisan] = useState<Artisan | null>(null);
   const [bookingScheduleData, setBookingScheduleData] =
     useState<BookingScheduleData | null>(null);
-  const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
-  const [mapZoom, setMapZoom] = useState(14);
-  const [showAllArtisans, setShowAllArtisans] = useState(false);
 
-  // Active tracking & hero banner toggle
-  const [heroTab, setHeroTab] = useState<"active" | "instant">("active");
-  const [activeBooking, setActiveBooking] =
-    useState<TrackingData>(DEFAULT_ACTIVE_BOOKING);
-  const [showLiveTrackingModal, setShowLiveTrackingModal] = useState(false);
+  // Modals
+  const [showNotifDrawer, setShowNotifDrawer] = useState(false);
+  const [selectedNotif, setSelectedNotif] = useState<AppNotification | null>(
+    null
+  );
+  const [showNotifPrefs, setShowNotifPrefs] = useState(false);
+  const [showAvatarPicker, setShowAvatarPicker] = useState(false);
+  const [showFilterModal, setShowFilterModal] = useState(false);
+  const [showPromoModal, setShowPromoModal] = useState(false);
+  const [showUrgentModal, setShowUrgentModal] = useState(false);
+  const [selectedBadge, setSelectedBadge] = useState<AvatarBadgeOption>(
+    AVATAR_BADGE_OPTIONS[1]
+  );
+  const [celebrateTick, setCelebrateTick] = useState(0);
 
-  // Check saved customer bookings in storage for live active booking updates
-  useEffect(() => {
-    const loadActiveBooking = async () => {
-      try {
-        const raw = await AsyncStorage.getItem("skilled4u_bookings");
-        if (raw) {
-          const list = JSON.parse(raw);
-          if (Array.isArray(list) && list.length > 0) {
-            const active = list.find(
-              (b: any) => b.status === "On the Way" || b.status === "Confirmed"
-            );
-            if (active) {
-              setActiveBooking({
-                id: active.id || "cb-1",
-                artisanName: active.artisanName || "Emeka Okafor",
-                artisanTrade: active.service
-                  ? `${active.service} Specialist`
-                  : "Master Plumber",
-                service: active.service || "Plumbing Repair",
-                avatar: images.artisanEmeka,
-                status: active.status || "On the Way",
-                etaMinutes: 12,
-                securityCode: "4921",
-                address: active.address || locationTitle || "Abuja, FCT",
-                price: active.price || "₦15,000",
-              });
+  const drawerItems: TopDrawerNotificationItem[] = useMemo(
+    () =>
+      notifications.map((n) => ({
+        id: n.id,
+        title: n.title,
+        subtitle: n.subtitle,
+        timeGroup: n.timeGroup,
+        icon: n.icon,
+        amountBadge: n.amountBadge,
+        actionLabel: n.actionLabel,
+        onAction: n.route
+          ? () => {
+              setShowNotifDrawer(false);
+              markNotificationRead(n.id);
+              router.push(n.route as any);
             }
-          }
-        }
-      } catch {
-        // ignore storage errors
-      }
-    };
-    loadActiveBooking();
-  }, [locationTitle]);
+          : undefined,
+      })),
+    [markNotificationRead, notifications]
+  );
 
-  const firstName = customerName ? customerName.trim().split(" ")[0] : "Sarah";
-  const featuredArtisan = ARTISANS[0]; // Emeka Okafor
-
-  const filteredArtisans = ARTISANS.filter((artisan) => {
-    const matchesCategory =
-      selectedServiceFilter === "all" ||
-      artisan.serviceKey === selectedServiceFilter;
-    const matchesSearch =
-      !searchQuery.trim() ||
-      artisan.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      artisan.trade.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      artisan.skills.some((s) =>
-        s.toLowerCase().includes(searchQuery.toLowerCase())
-      );
-    return matchesCategory && matchesSearch;
-  });
+  const filteredArtisans = useMemo(() => {
+    const sourceList = artisans.length > 0 ? artisans : ARTISANS;
+    return sourceList.filter((artisan) => {
+      const numericRate =
+        parseInt(artisan.hourlyRate.replace(/[^0-9]/g, ""), 10) || 15000;
+      const matchesCategory =
+        selectedServiceFilter === "all" ||
+        artisan.serviceKey === selectedServiceFilter ||
+        artisan.trade.toLowerCase().includes(selectedServiceFilter.toLowerCase());
+      const matchesSearch =
+        !searchQuery.trim() ||
+        artisan.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        artisan.trade.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        artisan.skills.some((s) =>
+          s.toLowerCase().includes(searchQuery.toLowerCase())
+        );
+      const matchesBudget = numericRate <= filters.maxBudget;
+      const matchesRating = artisan.rating >= filters.minRating;
+      return matchesCategory && matchesSearch && matchesBudget && matchesRating;
+    });
+  }, [artisans, filters.maxBudget, filters.minRating, searchQuery, selectedServiceFilter]);
 
   const displayedArtisans =
-    filteredArtisans.length > 0 ? filteredArtisans : ARTISANS.slice(0, 3);
-
-  const toggleFavorite = (id: string) => {
-    setFavoriteIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
-  };
-
-  const handleQuickAction = (actionId: string) => {
-    switch (actionId) {
-      case "book-service":
-        if (onCategoryPress) {
-          onCategoryPress({
-            id: "all_services",
-            title: "All Services",
-            iconName: "grid-outline",
-            iconFamily: "Ionicons",
-            subServices: [
-              "Plumbing Repair & Leak Fixing",
-              "Electrical Wiring & Lighting",
-              "Carpentry & Furniture",
-              "Painting & Wall Screeding",
-              "Home & Appliance Repair",
-              "Cleaning & Fumigation",
-              "AC Servicing & Maintenance",
-              "Welding & Fabrication",
-            ],
-          });
-        }
-        break;
-      case "my-bookings":
-        router.push("/(tabs)/jobs");
-        break;
-      case "track-pro":
-        setShowLiveTrackingModal(true);
-        break;
-      case "wallet":
-        router.push("/(tabs)/market");
-        break;
-    }
-  };
+    filteredArtisans.length > 0
+      ? filteredArtisans
+      : artisans.length > 0
+        ? artisans
+        : ARTISANS;
+  const unreadCount = notifications.filter((n) => n.timeGroup === "new").length;
 
   return (
     <View className="flex-1">
-      {/* ============================================================
-          TOP ROLE SWITCHER BAR (Seamless Customer <-> Artisan Testing)
-         ============================================================ */}
-      <View className="flex-row items-center justify-between mb-3">
-        <View className="flex-row items-center bg-primary-50 border border-[#B8E2F8] px-3 py-1 rounded-full">
-          <View className="w-2 h-2 rounded-full bg-[#00A8E8] mr-1.5" />
-          <Text
-            className="text-[11px] text-[#003B73]"
-            style={{ fontFamily: "Poppins-SemiBold" }}
-          >
-            Customer View
-          </Text>
-        </View>
+      <CelebrationBurst triggerKey={celebrateTick} />
 
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={() => onSwitchRole("artisan")}
-          className="flex-row items-center bg-white border border-[#D6ECFA] px-3 py-1 rounded-full"
+      {/* ============================================================
+          1. TOP HEADER BAR (Matches Reference Image 1 & Image 2)
+          Avatar Left · Current Location Center · Notification Bell Right
+         ============================================================ */}
+      <View style={styles.topBar}>
+        <Pressable
+          onPress={() => {
+            triggerLightHaptic();
+            playMotionSound("tap");
+            setShowAvatarPicker(true);
+          }}
+          style={styles.avatarRing}
         >
-          <Ionicons name="swap-horizontal" size={13} color="#00A8E8" />
-          <Text
-            className="text-[11px] text-[#003B73] ml-1"
-            style={{ fontFamily: "Poppins-Medium" }}
-          >
-            Switch to Artisan
-          </Text>
-        </TouchableOpacity>
-      </View>
+          <LinearGradient
+            colors={[...selectedBadge.gradient]}
+            style={StyleSheet.absoluteFill}
+          />
+          {selectedBadge.image ? (
+            <Image
+              source={selectedBadge.image}
+              style={styles.avatarImg}
+              resizeMode="cover"
+            />
+          ) : (
+            <Ionicons
+              name={selectedBadge.icon ?? "person"}
+              size={20}
+              color="#FFFFFF"
+            />
+          )}
+        </Pressable>
 
-      {/* ============================================================
-          1. PERSONALIZED HEADER ("Hello, Sarah 👋" + Bell + Avatar)
-          Mirrors the Artisan Home Screen aesthetic
-         ============================================================ */}
-      <View className="flex-row items-center justify-between mb-4">
-        <View className="flex-1 pr-3">
-          <Text
-            className="text-[24px] text-[#003B73]"
-            style={{ fontFamily: "Poppins-Bold", lineHeight: 32 }}
-            numberOfLines={1}
-          >
-            Hello, {firstName} 👋
-          </Text>
-          <Text
-            className="text-[14px] text-[#5B7C99] mt-0.5"
-            style={{ fontFamily: "Poppins-Regular" }}
-          >
-            What service do you need today?
-          </Text>
-        </View>
-
-        <View className="flex-row items-center">
-          {/* Notifications Icon with active badge */}
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() =>
-              Toast.show({
-                type: "info",
-                text1: "Live Booking Update 🔔",
-                text2: `${activeBooking.artisanName} is on the way to your location!`,
-              })
-            }
-            className="w-10 h-10 rounded-full items-center justify-center mr-2 relative bg-white border border-[#D6ECFA]"
-          >
-            <Ionicons name="notifications-outline" size={21} color="#003B73" />
-            <View className="absolute top-2 right-2 w-2 h-2 rounded-full bg-[#00A8E8]" />
-          </TouchableOpacity>
-
-          {/* Profile Avatar */}
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={() => router.push("/(tabs)/account")}
-            style={styles.avatarShadow}
-            className="w-11 h-11 rounded-full border-2 border-white bg-primary-50 overflow-hidden items-center justify-center"
-          >
-            <Ionicons name="person" size={22} color="#0077B6" />
-          </TouchableOpacity>
-        </View>
-      </View>
-
-      {/* ============================================================
-          2. LOCATION SELECTOR & SEARCH BAR CARD
-         ============================================================ */}
-      <View className="mb-4">
-        <TouchableOpacity
-          activeOpacity={0.85}
-          onPress={onEditLocation}
-          style={styles.cardShadow}
-          className="bg-white rounded-2xl px-4 py-3 border border-[#DCEFFB] flex-row items-center justify-between"
+        <Pressable
+          onPress={() => {
+            triggerLightHaptic();
+            playMotionSound("tap");
+            onEditLocation();
+          }}
+          style={styles.locationCenter}
         >
-          <View className="flex-row items-center flex-1 mr-3">
-            <View className="w-9 h-9 rounded-full bg-primary-50 items-center justify-center mr-3 border border-[#D6ECFA]">
-              <Ionicons name="location" size={19} color="#0099DF" />
-            </View>
-            <View className="flex-1">
-              <Text
-                className="text-[11px] text-[#5B7C99]"
-                style={{ fontFamily: "Poppins-Medium" }}
-              >
-                Service Address
-              </Text>
-              <Text
-                className="text-[14.5px] text-[#003B73]"
-                style={{ fontFamily: "Poppins-Bold" }}
-                numberOfLines={1}
-              >
-                {locationTitle || "12 Freedom Street, Abuja"}
-              </Text>
-            </View>
-          </View>
-
           <View className="flex-row items-center">
-            <TouchableOpacity
-              activeOpacity={0.8}
-              onPress={() => setShowSearchInput((prev) => !prev)}
-              className="w-8 h-8 rounded-full bg-[#F0F9FF] border border-[#D6ECFA] items-center justify-center mr-1.5"
-            >
-              <Ionicons
-                name={showSearchInput ? "close" : "search-outline"}
-                size={16}
-                color="#0099DF"
-              />
-            </TouchableOpacity>
-
-            <View className="w-8 h-8 rounded-full bg-primary-50 border border-[#D6ECFA] items-center justify-center">
-              <Ionicons name="chevron-forward" size={16} color="#0099DF" />
-            </View>
+            <Text style={styles.locationEyebrow}>Current Location</Text>
+            <Ionicons
+              name="chevron-down"
+              size={12}
+              color={colors.brand.slate}
+              style={{ marginLeft: 3 }}
+            />
           </View>
-        </TouchableOpacity>
+          <View className="flex-row items-center mt-0.5">
+            <Ionicons name="location" size={14} color={colors.brand.royal} />
+            <Text style={styles.locationValue} numberOfLines={1}>
+              {locationTitle || "12 Freedom St, Abuja"}
+            </Text>
+          </View>
+        </Pressable>
 
-        {/* Expandable Search Input */}
-        {showSearchInput && (
-          <View className="flex-row items-center bg-white border border-[#B8E2F8] rounded-full px-4 h-11 mt-2.5">
-            <Ionicons name="search-outline" size={18} color="#0099DF" />
+        <Pressable
+          onPress={() => {
+            triggerLightHaptic();
+            setShowNotifDrawer(true);
+          }}
+          style={styles.bellCircle}
+        >
+          <Ionicons
+            name="notifications-outline"
+            size={20}
+            color={colors.brand.ink}
+          />
+          {unreadCount > 0 ? <View style={styles.bellDot} /> : null}
+        </Pressable>
+      </View>
+
+      {/* Compact Utility Strip: Wallet · Saved · 24/7 Urgent · Role Switch */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.utilityStrip}
+        style={{ marginBottom: 14 }}
+      >
+        <Pressable
+          onPress={() => {
+            triggerLightHaptic();
+            playMotionSound("tap");
+            router.push("/(tabs)/market");
+          }}
+          style={styles.utilityChip}
+        >
+          <Ionicons name="wallet-outline" size={13} color={colors.brand.royal} />
+          <Text style={styles.utilityChipText}>
+            Wallet • ₦{customerBalance.toLocaleString()}
+          </Text>
+        </Pressable>
+
+        <Pressable
+          onPress={() => {
+            triggerLightHaptic();
+            playMotionSound("tap");
+            router.push("/saved" as any);
+          }}
+          style={styles.utilityChip}
+        >
+          <Ionicons name="heart-outline" size={13} color={colors.brand.royal} />
+          <Text style={styles.utilityChipText}>
+            Saved ({savedArtisanIds.length})
+          </Text>
+        </Pressable>
+
+        <Pressable
+          onPress={() => {
+            triggerLightHaptic();
+            playMotionSound("pop");
+            setShowUrgentModal(true);
+          }}
+          style={styles.utilityChipUrgent}
+        >
+          <Ionicons name="flash" size={13} color="#FFFFFF" />
+          <Text style={styles.utilityChipUrgentText}>24/7 Urgent</Text>
+        </Pressable>
+
+        <Pressable
+          onPress={() => {
+            triggerSelectionHaptic();
+            playMotionSound("tick");
+            onSwitchRole("artisan");
+          }}
+          style={styles.utilityChip}
+        >
+          <Ionicons
+            name="swap-horizontal"
+            size={13}
+            color={colors.brand.royal}
+          />
+          <Text style={styles.utilityChipText}>Artisan View</Text>
+        </Pressable>
+      </ScrollView>
+
+      {/* ============================================================
+          2. STACKED SMART COMMAND CARD (Exact Layout of Reference Image 1 Left!)
+          Glossy Deep-Blue Active-Visit Cap + Nested White Search & Categories Deck
+         ============================================================ */}
+      <View style={styles.commandCardShell}>
+        {/* Top Peek Glossy Blue Cap ("Active Booking / Recently Visited") */}
+        <LinearGradient
+          colors={["#0C3B9E", "#1664F6", "#1D78FF"]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.commandTopCap}
+        >
+          <View className="flex-row items-center justify-between">
+            <Pressable
+              onPress={() => {
+                triggerLightHaptic();
+                playMotionSound("whoosh");
+                router.push(`/job/${activeBooking.jobId}` as any);
+              }}
+              className="flex-row items-center flex-1 mr-2"
+            >
+              <Image
+                source={activeBooking.avatar}
+                style={styles.capMiniAvatar}
+                resizeMode="cover"
+              />
+              <View className="flex-1 ml-2.5">
+                <Text style={styles.capTitle} numberOfLines={1}>
+                  {activeBooking.artisanName}
+                </Text>
+                <Text style={styles.capSub} numberOfLines={1}>
+                  {activeBooking.service} • {activeBooking.etaMinutes}m away
+                </Text>
+              </View>
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                triggerLightHaptic();
+                playMotionSound("tap");
+                router.push(`/booking-tracking/${activeBooking.artisanId}` as any);
+              }}
+              style={styles.capActionPill}
+            >
+              <Ionicons name="navigate" size={12} color="#FFFFFF" />
+              <Text style={styles.capActionText}>TRACK</Text>
+            </Pressable>
+          </View>
+
+          {/* Subtle Carousel Dots like Reference Image 1 */}
+          <View className="flex-row items-center justify-center mt-2.5 gap-1.5">
+            <View style={[styles.capDot, styles.capDotActive]} />
+            <View style={styles.capDot} />
+            <View style={styles.capDot} />
+          </View>
+        </LinearGradient>
+
+        {/* Nested Glossy White Search + Category Chips Card */}
+        <View style={styles.commandWhiteDeck}>
+          <View style={styles.searchInputRow}>
+            <Ionicons
+              name="search-outline"
+              size={19}
+              color={colors.brand.slate}
+            />
             <TextInput
               value={searchQuery}
               onChangeText={setSearchQuery}
-              placeholder="Search plumber, electrician, painter, ac..."
-              placeholderTextColor="#8AA8C4"
-              className="flex-1 ml-2 text-[13.5px] text-[#003B73] h-full"
+              placeholder="Ask anything or search plumber, AC..."
+              placeholderTextColor="#89A3C4"
+              className="flex-1 ml-2.5 text-[13.5px] text-[#071A38] h-full"
               style={{ fontFamily: "Poppins-Regular" }}
-              autoFocus
             />
-            {searchQuery.length > 0 && (
-              <TouchableOpacity onPress={() => setSearchQuery("")}>
-                <Ionicons name="close-circle" size={18} color="#8AA8C4" />
-              </TouchableOpacity>
-            )}
-          </View>
-        )}
-      </View>
+            {searchQuery.length > 0 ? (
+              <Pressable onPress={() => setSearchQuery("")} className="mr-2">
+                <Ionicons name="close-circle" size={18} color="#89A3C4" />
+              </Pressable>
+            ) : null}
 
-      {/* ============================================================
-          3. CUSTOMER HERO CARD (Parallels "Today's Opportunities")
-          Matches exact gradient, glows, pins, and rounded styling
-         ============================================================ */}
-      <View
-        style={styles.heroCardShadow}
-        className="w-full rounded-[22px] bg-[#0099DF] p-5 mb-6 overflow-hidden relative border border-[#47C4FF]"
-      >
-        {/* Decorative Background Glows & Route Rings matching reference */}
-        <View
-          style={styles.heroCircleLarge}
-          className="absolute rounded-full bg-[#24B8FA]/40"
-        />
-        <View
-          style={styles.heroCircleSmall}
-          className="absolute rounded-full bg-[#6BD4FF]/30"
-        />
-        <View
-          style={styles.heroRouteWave}
-          className="absolute rounded-full border-2 border-white/35"
-        />
-        <View
-          style={styles.heroRouteWaveInner}
-          className="absolute rounded-full border border-white/25"
-        />
-
-        {/* Right Side Map Pins Cluster Graphic */}
-        <View style={styles.heroPinsCluster} pointerEvents="none">
-          {/* White Pin with Blue Wrench Badge */}
-          <View className="items-center mr-2 -mt-1">
-            <View
-              style={styles.pinShadow}
-              className="w-10 h-10 rounded-full bg-white items-center justify-center"
-            >
-              <MaterialCommunityIcons
-                name="shield-check"
-                size={20}
-                color="#0099DF"
-              />
-            </View>
-            <View className="w-3 h-3 bg-white rotate-45 -mt-1.5" />
-          </View>
-
-          {/* Blue Pin with White Center */}
-          <View className="items-center mt-2">
-            <View
-              style={styles.pinShadow}
-              className="w-9 h-9 rounded-full bg-[#0082C8] border-2 border-white/90 items-center justify-center"
-            >
-              <View className="w-3 h-3 rounded-full bg-white" />
-            </View>
-            <View className="w-2.5 h-2.5 bg-[#0082C8] rotate-45 -mt-1" />
-          </View>
-        </View>
-
-        {/* Top Switcher Tag: Active Booking vs Quick Dispatch */}
-        <View className="flex-row items-center mb-2">
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => setHeroTab("active")}
-            className={`px-3 py-1 rounded-full mr-2 flex-row items-center ${
-              heroTab === "active" ? "bg-white/25" : "bg-transparent"
-            }`}
-          >
-            <View className="w-2 h-2 rounded-full bg-[#10B981] mr-1.5" />
-            <Text
-              className="text-[11.5px] text-white"
-              style={{ fontFamily: "Poppins-SemiBold" }}
-            >
-              Active Booking
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => setHeroTab("instant")}
-            className={`px-3 py-1 rounded-full flex-row items-center ${
-              heroTab === "instant" ? "bg-white/25" : "bg-transparent"
-            }`}
-          >
-            <Ionicons name="flash" size={11} color="#FFD166" />
-            <Text
-              className="text-[11.5px] text-white ml-1"
-              style={{ fontFamily: "Poppins-SemiBold" }}
-            >
-              Instant Dispatch
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {heroTab === "active" ? (
-          <>
-            {/* Active Service Content */}
-            <Text
-              className="text-[13.5px] text-white/90 mb-1"
-              style={{ fontFamily: "Poppins-Medium" }}
-            >
-              {activeBooking.service} • {activeBooking.artisanName}
-            </Text>
-
-            <View className="flex-row items-baseline mb-3">
-              <Text
-                className="text-[34px] text-white mr-2"
-                style={{ fontFamily: "Poppins-Bold", lineHeight: 40 }}
-              >
-                12 mins
-              </Text>
-              <Text
-                className="text-[14px] text-white/95"
-                style={{ fontFamily: "Poppins-Medium" }}
-              >
-                estimated arrival
-              </Text>
-            </View>
-
-            {/* Bottom Row: Status Tag + "Track Live" Button */}
-            <View className="flex-row items-center justify-between mt-1">
-              <View className="flex-row items-center bg-white/20 px-3 py-1 rounded-full mr-3">
-                <Ionicons name="navigate-circle" size={14} color="#FFFFFF" />
-                <Text
-                  className="text-[11.5px] text-white ml-1.5"
-                  style={{ fontFamily: "Poppins-Medium" }}
-                >
-                  On the Way
-                </Text>
-              </View>
-
-              <TouchableOpacity
-                activeOpacity={0.85}
-                onPress={() => setShowLiveTrackingModal(true)}
-                style={styles.viewBtnShadow}
-                className="bg-primary border border-[#8CE0FF] px-6 py-2 rounded-full flex-row items-center"
-              >
-                <Text
-                  className="text-[13.5px] text-white mr-1"
-                  style={{ fontFamily: "Poppins-SemiBold" }}
-                >
-                  Track Live
-                </Text>
-                <Ionicons name="chevron-forward" size={14} color="#FFFFFF" />
-              </TouchableOpacity>
-            </View>
-          </>
-        ) : (
-          <>
-            {/* Instant Dispatch / Pros Nearby Content */}
-            <Text
-              className="text-[15.5px] text-white mb-1.5"
-              style={{ fontFamily: "Poppins-SemiBold" }}
-            >
-              Need an Artisan Now?
-            </Text>
-
-            <View className="flex-row items-baseline mb-3">
-              <Text
-                className="text-[36px] text-white mr-2"
-                style={{ fontFamily: "Poppins-Bold", lineHeight: 42 }}
-              >
-                {displayedArtisans.length}
-              </Text>
-              <Text
-                className="text-[14.5px] text-white/95"
-                style={{ fontFamily: "Poppins-Medium" }}
-              >
-                verified pros near you
-              </Text>
-            </View>
-
-            {/* Bottom Row: Guarantee Tag + "Book Pro" Button */}
-            <View className="flex-row items-center justify-between mt-1">
-              <View className="flex-row items-center bg-white/20 px-2.5 py-1 rounded-full mr-3">
-                <Ionicons name="shield-checkmark" size={12} color="#FFFFFF" />
-                <Text
-                  className="text-[11px] text-white ml-1"
-                  style={{ fontFamily: "Poppins-Medium" }}
-                >
-                  Escrow Protected
-                </Text>
-              </View>
-
-              <TouchableOpacity
-                activeOpacity={0.85}
-                onPress={() => handleQuickAction("book-service")}
-                style={styles.viewBtnShadow}
-                className="bg-primary border border-[#8CE0FF] px-6 py-2 rounded-full"
-              >
-                <Text
-                  className="text-[13.5px] text-white"
-                  style={{ fontFamily: "Poppins-SemiBold" }}
-                >
-                  Book Pro
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </>
-        )}
-      </View>
-
-      {/* ============================================================
-          4. QUICK ACTIONS (4 Cards: Book Pro, My Bookings, Live Track, Wallet)
-          Matches Artisan Dashboard quick action styling
-         ============================================================ */}
-      <Text
-        className="text-[17px] text-[#003B73] mb-3"
-        style={{ fontFamily: "Poppins-SemiBold" }}
-      >
-        Quick Actions
-      </Text>
-
-      <View className="flex-row justify-between mb-6">
-        {CUSTOMER_QUICK_ACTIONS.map((item) => (
-          <TouchableOpacity
-            key={item.id}
-            activeOpacity={0.8}
-            onPress={() => handleQuickAction(item.id)}
-            style={[styles.quickActionCard, styles.cardShadow]}
-            className="bg-white rounded-2xl py-3.5 px-1 items-center justify-center border border-[#DCEFFB]"
-          >
-            <View className="w-11 h-11 rounded-full bg-primary-50 items-center justify-center mb-2">
-              {item.iconFamily === "MaterialCommunityIcons" ? (
-                <MaterialCommunityIcons
-                  name={item.iconName as any}
-                  size={21}
-                  color="#0099DF"
-                />
-              ) : (
-                <Ionicons
-                  name={item.iconName as any}
-                  size={21}
-                  color="#0099DF"
-                />
-              )}
-            </View>
-            <Text
-              className="text-[11.5px] text-[#003B73] text-center"
-              style={{ fontFamily: "Poppins-Medium" }}
-              numberOfLines={1}
-            >
-              {item.label}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-
-      {/* ============================================================
-          5. FEATURED ARTISAN SPOTLIGHT CARD
-          Customer equivalent to Artisan's "Featured Job"
-         ============================================================ */}
-      <View className="flex-row items-center justify-between mb-3">
-        <Text
-          className="text-[17px] text-[#003B73]"
-          style={{ fontFamily: "Poppins-SemiBold" }}
-        >
-          Featured Artisan
-        </Text>
-        <TouchableOpacity onPress={() => setSelectedArtisan(featuredArtisan)}>
-          <Text
-            className="text-[13px] text-[#00A8E8]"
-            style={{ fontFamily: "Poppins-SemiBold" }}
-          >
-            View Details
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      <TouchableOpacity
-        activeOpacity={0.9}
-        onPress={() => setSelectedArtisan(featuredArtisan)}
-        style={styles.cardShadow}
-        className="bg-white rounded-[22px] border border-[#DCEFFB] p-2.5 mb-6"
-      >
-        {/* Banner with Work Preview */}
-        <View className="w-full h-36 rounded-2xl overflow-hidden mb-3 bg-primary-50 relative">
-          <Image
-            source={featuredArtisan.recentWork[0] || images.featuredSinkPipes}
-            className="w-full h-full"
-            resizeMode="cover"
-          />
-
-          {/* Floating Rating Badge */}
-          <View className="absolute top-2.5 left-2.5 bg-white/95 px-2.5 py-1 rounded-full flex-row items-center border border-[#D6ECFA]">
-            <Ionicons name="star" size={13} color="#F59E0B" />
-            <Text
-              className="text-[12px] text-[#003B73] ml-1"
-              style={{ fontFamily: "Poppins-Bold" }}
-            >
-              {featuredArtisan.rating}
-            </Text>
-            <Text
-              className="text-[11px] text-[#5B7C99] ml-1"
-              style={{ fontFamily: "Poppins-Regular" }}
-            >
-              ({featuredArtisan.reviews})
-            </Text>
-          </View>
-
-          {/* Verified Badge */}
-          <View className="absolute top-2.5 right-2.5 bg-[#E8F8F0] px-2.5 py-1 rounded-full flex-row items-center border border-[#B2F0D2]">
-            <Ionicons name="checkmark-circle" size={12} color="#10B981" />
-            <Text
-              className="text-[11px] text-[#059669] ml-1"
-              style={{ fontFamily: "Poppins-SemiBold" }}
-            >
-              Top Rated Pro
-            </Text>
-          </View>
-        </View>
-
-        {/* Content Details */}
-        <View className="px-2 pb-1.5">
-          <View className="flex-row items-center justify-between mb-1">
-            <Text
-              className="text-[17px] text-[#003B73]"
-              style={{ fontFamily: "Poppins-SemiBold" }}
-            >
-              {featuredArtisan.name}
-            </Text>
-            <Text
-              className="text-[12.5px] text-[#0099DF]"
-              style={{ fontFamily: "Poppins-Medium" }}
-            >
-              {featuredArtisan.trade}
-            </Text>
-          </View>
-
-          <Text
-            className="text-[12.5px] text-[#5B7C99] mb-3"
-            style={{ fontFamily: "Poppins-Regular" }}
-            numberOfLines={1}
-          >
-            {featuredArtisan.skills.join(" • ")}
-          </Text>
-
-          <View className="flex-row items-center justify-between">
-            <View className="flex-row items-center">
-              <Text
-                className="text-[14px] text-[#003B73]"
-                style={{ fontFamily: "Poppins-SemiBold" }}
-              >
-                {featuredArtisan.distance}
-              </Text>
-              <Text className="text-[14px] text-[#7A9BB8] mx-1.5">•</Text>
-              <Text
-                className="text-[15px] text-[#003B73]"
-                style={{ fontFamily: "Poppins-Bold" }}
-              >
-                From {featuredArtisan.hourlyRate}
-              </Text>
-            </View>
-
-            <TouchableOpacity
-              activeOpacity={0.85}
+            <Pressable
               onPress={() => {
-                setBookingArtisan(featuredArtisan);
+                triggerLightHaptic();
+                playMotionSound("tap");
+                setShowFilterModal(true);
               }}
-              style={styles.bookBtnShadow}
-              className="px-7 py-2.5 rounded-full bg-primary"
+              style={styles.filterIconBtn}
             >
-              <Text
-                className="text-[14px] text-white"
-                style={{ fontFamily: "Poppins-SemiBold" }}
-              >
-                Book Now
-              </Text>
-            </TouchableOpacity>
+              <Ionicons
+                name="options-outline"
+                size={18}
+                color={colors.brand.royal}
+              />
+            </Pressable>
           </View>
+
+          {/* Embedded Category Chips Inside Command Card (Image 1 Left) */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.embeddedCatScroll}
+          >
+            <Pressable
+              onPress={() => {
+                triggerSelectionHaptic();
+                playMotionSound("tick");
+                setSelectedServiceFilter("all");
+              }}
+              style={[
+                styles.catChip,
+                selectedServiceFilter === "all" && styles.catChipActive,
+              ]}
+            >
+              <Ionicons
+                name="grid"
+                size={14}
+                color={
+                  selectedServiceFilter === "all"
+                    ? "#FFFFFF"
+                    : colors.brand.royal
+                }
+              />
+              <Text
+                style={[
+                  styles.catChipText,
+                  selectedServiceFilter === "all" && { color: "#FFFFFF" },
+                ]}
+              >
+                All
+              </Text>
+            </Pressable>
+
+            {CUSTOMER_ONBOARDING_SERVICES.slice(0, 6).map((svc) => {
+              const active = selectedServiceFilter === svc.id;
+              const label = svc.title.replace("\n", " ");
+              return (
+                <Pressable
+                  key={svc.id}
+                  onPress={() => {
+                    triggerSelectionHaptic();
+                    playMotionSound("tick");
+                    setSelectedServiceFilter(active ? "all" : svc.id);
+                  }}
+                  style={[styles.catChip, active && styles.catChipActive]}
+                >
+                  {svc.iconFamily === "MaterialCommunityIcons" ? (
+                    <MaterialCommunityIcons
+                      name={svc.iconName as any}
+                      size={14}
+                      color={active ? "#FFFFFF" : colors.brand.royal}
+                    />
+                  ) : (
+                    <Ionicons
+                      name={svc.iconName as any}
+                      size={14}
+                      color={active ? "#FFFFFF" : colors.brand.royal}
+                    />
+                  )}
+                  <Text
+                    style={[styles.catChipText, active && { color: "#FFFFFF" }]}
+                  >
+                    {label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
         </View>
-      </TouchableOpacity>
+
+        {/* Bottom Subtle Chevron Handle (Image 1 Left) */}
+        <Pressable
+          onPress={() => setShowFilterModal(true)}
+          style={styles.commandChevronWrap}
+        >
+          <Ionicons name="chevron-down" size={16} color={colors.brand.muted} />
+        </Pressable>
+      </View>
 
       {/* ============================================================
-          6. POPULAR SERVICE CATEGORIES
+          3. SAVED & NEARBY ARTISANS — FULL-BLEED PHOTO CARDS (Image 1 Left)
          ============================================================ */}
-      <View className="flex-row items-center justify-between mb-3">
-        <Text
-          className="text-[17px] text-[#003B73]"
-          style={{ fontFamily: "Poppins-SemiBold" }}
+      <View className="flex-row items-center justify-between mb-1">
+        <View className="flex-row items-center">
+          <Text style={styles.sectionTitle}>Saved & Nearby</Text>
+          <View style={styles.countBadge}>
+            <Text style={styles.countBadgeText}>{displayedArtisans.length}</Text>
+          </View>
+        </View>
+
+        <Pressable
+          onPress={() => {
+            playMotionSound("tap");
+            router.push("/explore" as any);
+          }}
+          className="flex-row items-center"
         >
-          Popular Services
-        </Text>
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={() => handleQuickAction("book-service")}
-        >
-          <Text
-            className="text-[13px] text-[#00A8E8]"
-            style={{ fontFamily: "Poppins-SemiBold" }}
-          >
-            See All ({CUSTOMER_ONBOARDING_SERVICES.length})
-          </Text>
-        </TouchableOpacity>
+          <Text style={styles.seeAllText}>See all</Text>
+          <Ionicons
+            name="chevron-forward-circle-outline"
+            size={15}
+            color={colors.brand.royal}
+            style={{ marginLeft: 3 }}
+          />
+        </Pressable>
       </View>
+
+      <Pressable
+        onPress={() => setShowFilterModal(true)}
+        className="flex-row items-center mb-3"
+      >
+        <Text style={styles.filterSummaryText}>
+          Up to ₦{(filters.maxBudget / 1000).toFixed(0)}k •{" "}
+          {filters.minRating.toFixed(1)}★+ • Within {filters.maxDistanceKm}km
+        </Text>
+        <Ionicons
+          name="chevron-down"
+          size={13}
+          color={colors.brand.slate}
+          style={{ marginLeft: 4 }}
+        />
+      </Pressable>
 
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.filterScroll}
-        className="mb-5"
+        contentContainerStyle={styles.photoCarousel}
+        style={{ marginBottom: 22 }}
       >
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={() => setSelectedServiceFilter("all")}
-          className={`flex-row items-center px-3.5 py-2 rounded-full mr-2 border ${
-            selectedServiceFilter === "all"
-              ? "bg-primary border-primary"
-              : "bg-white border-[#DCEFFB]"
-          }`}
-        >
-          <Ionicons
-            name="apps-outline"
-            size={14}
-            color={selectedServiceFilter === "all" ? "#FFFFFF" : "#0099DF"}
-          />
-          <Text
-            className={`text-[12px] ml-1.5 ${
-              selectedServiceFilter === "all" ? "text-white" : "text-[#003B73]"
-            }`}
-            style={{ fontFamily: "Poppins-SemiBold" }}
-          >
-            All Services
-          </Text>
-        </TouchableOpacity>
-
-        {CUSTOMER_ONBOARDING_SERVICES.slice(0, 6).map((service) => {
-          const isSelected = selectedServiceFilter === service.id;
-          const cleanTitle = service.title.replace("\n", " ");
+        {displayedArtisans.map((artisan) => {
+          const saved = isArtisanSaved(artisan.id);
           return (
-            <TouchableOpacity
-              key={service.id}
-              activeOpacity={0.8}
+            <Pressable
+              key={artisan.id}
               onPress={() => {
-                if (service.id === "more") {
-                  handleQuickAction("book-service");
-                } else {
-                  setSelectedServiceFilter(isSelected ? "all" : service.id);
-                }
+                triggerLightHaptic();
+                playMotionSound("whoosh");
+                router.push(`/artisan/${artisan.id}` as any);
               }}
-              className={`flex-row items-center px-3.5 py-2 rounded-full mr-2 border ${
-                isSelected
-                  ? "bg-primary border-primary"
-                  : "bg-white border-[#DCEFFB]"
-              }`}
+              style={styles.photoCard}
             >
-              {service.iconFamily === "MaterialCommunityIcons" ? (
-                <MaterialCommunityIcons
-                  name={service.iconName as any}
-                  size={14}
-                  color={isSelected ? "#FFFFFF" : "#0099DF"}
-                />
-              ) : (
-                <Ionicons
-                  name={service.iconName as any}
-                  size={14}
-                  color={isSelected ? "#FFFFFF" : "#0099DF"}
-                />
-              )}
-              <Text
-                className={`text-[12px] ml-1.5 ${
-                  isSelected ? "text-white" : "text-[#003B73]"
-                }`}
-                style={{ fontFamily: "Poppins-Medium" }}
+              <Image
+                source={artisan.recentWork[0] || artisan.avatarSource}
+                style={StyleSheet.absoluteFill}
+                resizeMode="cover"
+              />
+
+              {/* Subtle Top Scrim + Rating Pill + Share/Heart Buttons */}
+              <View style={styles.photoTopRow}>
+                <View style={styles.ratingGlassPill}>
+                  <Ionicons name="star" size={12} color={colors.brand.royal} />
+                  <Text style={styles.ratingGlassText}>
+                    {artisan.rating} ({artisan.reviews})
+                  </Text>
+                </View>
+
+                <View className="flex-row gap-1.5">
+                  <Pressable
+                    onPress={() => {
+                      triggerLightHaptic();
+                      playMotionSound("tap");
+                      showIsland({
+                        title: `Shared ${artisan.name}`,
+                        subtitle: `${artisan.trade} • ${artisan.hourlyRate}`,
+                        tone: "info",
+                      });
+                    }}
+                    style={styles.photoIconCircle}
+                  >
+                    <Ionicons name="share-social-outline" size={14} color="#FFFFFF" />
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => {
+                      const added = toggleSavedArtisan(artisan.id);
+                      showIsland({
+                        title: added ? "Artisan Saved" : "Removed from Saved",
+                        subtitle: artisan.name,
+                        avatar: artisan.avatarSource,
+                        tone: added ? "success" : "info",
+                      });
+                    }}
+                    style={styles.photoIconCircle}
+                  >
+                    <Ionicons
+                      name={saved ? "heart" : "heart-outline"}
+                      size={14}
+                      color={saved ? "#7CBAFF" : "#FFFFFF"}
+                    />
+                  </Pressable>
+                </View>
+              </View>
+
+              {/* Bottom Frosted Glossy Scrim Overlay (Matches Image 1 Left Cards) */}
+              <LinearGradient
+                colors={[
+                  "rgba(7, 26, 56, 0)",
+                  "rgba(7, 26, 56, 0.72)",
+                  "rgba(7, 26, 56, 0.92)",
+                ]}
+                style={styles.photoBottomOverlay}
               >
-                {cleanTitle}
-              </Text>
-            </TouchableOpacity>
+                <Text style={styles.photoCardTitle} numberOfLines={1}>
+                  {artisan.name}
+                </Text>
+                <View className="flex-row items-center mb-2.5">
+                  <Ionicons name="location" size={11} color="#7CBAFF" />
+                  <Text style={styles.photoCardSub} numberOfLines={1}>
+                    {artisan.trade} • {artisan.distance}
+                  </Text>
+                </View>
+
+                <View className="flex-row items-center justify-between">
+                  <View>
+                    <Text style={styles.photoPriceLabel}>Starting</Text>
+                    <Text style={styles.photoPriceValue}>
+                      {artisan.hourlyRate}
+                    </Text>
+                  </View>
+
+                  <Pressable
+                    onPress={() => {
+                      triggerLightHaptic();
+                      playMotionSound("tap");
+                      setBookingArtisan(artisan);
+                    }}
+                    style={styles.photoBookPill}
+                  >
+                    <LinearGradient
+                      colors={[...gradients.glossyBlue]}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={StyleSheet.absoluteFill}
+                    />
+                    <Text style={styles.photoBookText}>Book Now</Text>
+                  </Pressable>
+                </View>
+              </LinearGradient>
+            </Pressable>
           );
         })}
       </ScrollView>
 
       {/* ============================================================
-          7. INTERACTIVE ARTISAN RADAR (MAP DISCOVERY)
+          4. RECOMMENDED SERVICES — GLOSSY AZURE GRADIENT CAROUSEL (Image 2 Left)
          ============================================================ */}
       <View className="flex-row items-center justify-between mb-3">
         <View className="flex-row items-center">
-          <Text
-            className="text-[17px] text-[#003B73]"
-            style={{ fontFamily: "Poppins-SemiBold" }}
-          >
-            Live Artisan Radar
-          </Text>
-          <View className="ml-2 bg-[#E8F8F0] px-2 py-0.5 rounded-full border border-[#B2F0D2]">
+          <Text style={styles.sectionTitle}>Recommended</Text>
+          <Ionicons
+            name="flash"
+            size={16}
+            color={colors.brand.royal}
+            style={{ marginLeft: 5 }}
+          />
+        </View>
+
+        <Pressable
+          onPress={() => {
+            playMotionSound("tap");
+            setShowPromoModal(true);
+          }}
+        >
+          <Text style={styles.seeAllText}>Offers »</Text>
+        </Pressable>
+      </View>
+
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.photoCarousel}
+        style={{ marginBottom: 22 }}
+      >
+        {INSTANT_SERVICE_PACKAGES.map((pkg, idx) => {
+          const isPrimary = idx === 0;
+          const saved = isJobSaved(pkg.id);
+
+          return (
+            <Pressable
+              key={pkg.id}
+              onPress={() => {
+                triggerLightHaptic();
+                playMotionSound("whoosh");
+                router.push(`/job/${pkg.id}` as any);
+              }}
+              style={[
+                styles.recCard,
+                isPrimary ? styles.recCardBlue : styles.recCardWhite,
+              ]}
+            >
+              <LinearGradient
+                colors={
+                  isPrimary
+                    ? ["#40C4FF", "#1E88FF", "#1664F6"]
+                    : ["#FFFFFF", "#F2F8FF"]
+                }
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={StyleSheet.absoluteFill}
+              />
+
+              {/* Top Brand Row + Bookmark Ribbon */}
+              <View className="flex-row items-center justify-between mb-3">
+                <View className="flex-row items-center flex-1 mr-2">
+                  <View
+                    style={[
+                      styles.recLogoCircle,
+                      !isPrimary && { backgroundColor: colors.brand.iceTint },
+                    ]}
+                  >
+                    <Ionicons
+                      name={pkg.icon}
+                      size={18}
+                      color={colors.brand.royal}
+                    />
+                  </View>
+                  <View className="flex-1 ml-2.5">
+                    <Text
+                      style={[
+                        styles.recBrand,
+                        !isPrimary && { color: colors.brand.ink },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {pkg.brand}
+                    </Text>
+                    <View className="flex-row items-center">
+                      <Text
+                        style={[
+                          styles.recLocation,
+                          !isPrimary && { color: colors.brand.slate },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {pkg.location}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+
+                <Pressable
+                  onPress={() => toggleSavedJob(pkg.id)}
+                  style={[
+                    styles.ribbonBtn,
+                    !isPrimary && { backgroundColor: colors.brand.iceTint },
+                  ]}
+                >
+                  <Ionicons
+                    name={saved ? "bookmark" : "bookmark-outline"}
+                    size={16}
+                    color={isPrimary ? "#FFFFFF" : colors.brand.royal}
+                  />
+                </Pressable>
+              </View>
+
+              <Text
+                style={[
+                  styles.recTitle,
+                  !isPrimary && { color: colors.brand.ink },
+                ]}
+                numberOfLines={1}
+              >
+                {pkg.title}
+              </Text>
+              <Text
+                style={[
+                  styles.recPrice,
+                  !isPrimary && { color: colors.brand.slate },
+                ]}
+              >
+                {pkg.priceRange}
+              </Text>
+
+              {/* Footer: Overlapping Pro Avatars + Book ↗ Pill */}
+              <View className="flex-row items-center justify-between mt-4">
+                <View className="flex-row items-center">
+                  {(artisans.length > 0 ? artisans : ARTISANS).slice(0, 3).map((a, aIdx) => (
+                    <Image
+                      key={a.id}
+                      source={a.avatarSource}
+                      style={[
+                        styles.miniStackAvatar,
+                        { marginLeft: aIdx === 0 ? 0 : -10 },
+                      ]}
+                    />
+                  ))}
+                  <View style={styles.miniStackCount}>
+                    <Text style={styles.miniStackCountText}>{pkg.proCount}</Text>
+                  </View>
+                </View>
+
+                <View
+                  style={[
+                    styles.recApplyPill,
+                    !isPrimary && { backgroundColor: colors.brand.royal },
+                  ]}
+                >
+                  <Text style={styles.recApplyText}>Book ↗</Text>
+                </View>
+              </View>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+
+      {/* ============================================================
+          5. LATEST SERVICE REQUESTS / VERIFIED DEALS (Image 2 Left)
+         ============================================================ */}
+      <View className="flex-row items-center justify-between mb-3">
+        <Text style={styles.sectionTitle}>Latest Near You</Text>
+        <Pressable
+          onPress={() => {
+            playMotionSound("tap");
+            router.push("/notifications" as any);
+          }}
+        >
+          <Text style={styles.seeAllText}>Activity »</Text>
+        </Pressable>
+      </View>
+
+      <View className="mb-5">
+        {ARTISAN_JOB_REQUESTS.slice(0, 2).map((req) => {
+          const saved = isJobSaved(req.id);
+          return (
+            <GlossyCard
+              key={req.id}
+              variant="white"
+              borderRadius={24}
+              onPress={() => {
+                playMotionSound("whoosh");
+                router.push(`/job/${req.id}` as any);
+              }}
+              style={{ marginBottom: 11 }}
+              contentStyle={{ padding: 15 }}
+            >
+              <View className="flex-row items-center justify-between mb-2">
+                <View className="flex-row items-center flex-1 mr-2">
+                  <Image
+                    source={req.client.avatar}
+                    style={styles.latestAvatar}
+                    resizeMode="cover"
+                  />
+                  <View className="ml-2.5 flex-1">
+                    <Text style={styles.latestBrand} numberOfLines={1}>
+                      {req.serviceType}
+                    </Text>
+                    <View className="flex-row items-center">
+                      <Text style={styles.latestLoc}>{req.distance}</Text>
+                      <Ionicons
+                        name="checkmark-circle"
+                        size={12}
+                        color={colors.semantic.success}
+                        style={{ marginLeft: 5, marginRight: 2 }}
+                      />
+                      <Text style={styles.trustedLabel}>Verified</Text>
+                    </View>
+                  </View>
+                </View>
+
+                <Pressable
+                  onPress={() => toggleSavedJob(req.id)}
+                  hitSlop={8}
+                >
+                  <Ionicons
+                    name={saved ? "bookmark" : "bookmark-outline"}
+                    size={19}
+                    color={saved ? colors.brand.royal : colors.brand.muted}
+                  />
+                </Pressable>
+              </View>
+
+              <Text style={styles.latestTitle}>{req.title}</Text>
+              <Text style={styles.latestBudget}>{req.budget} • Fixed Estimate</Text>
+
+              <View className="flex-row flex-wrap gap-2 mt-3">
+                {["Same Day", "On-Site", "Escrow Safe"].map((tag) => (
+                  <View key={tag} style={styles.latestTag}>
+                    <Text style={styles.latestTagText}>{tag}</Text>
+                  </View>
+                ))}
+              </View>
+            </GlossyCard>
+          );
+        })}
+      </View>
+
+      {/* ============================================================
+          6. LIVE ARTISAN RADAR PREVIEW (Opens Full-Screen /explore)
+         ============================================================ */}
+      <View className="flex-row items-center justify-between mb-3">
+        <View className="flex-row items-center">
+          <Text style={styles.sectionTitle}>Live Artisan Radar</Text>
+          <View className="ml-2 bg-[#EDF5FF] px-2 py-0.5 rounded-full border border-[#B8D8FF]">
             <Text
-              className="text-[10px] text-[#059669]"
+              className="text-[10px] text-[#1664F6]"
               style={{ fontFamily: "Poppins-SemiBold" }}
             >
               LIVE
             </Text>
           </View>
         </View>
-
-        <TouchableOpacity
-          activeOpacity={0.7}
-          onPress={() => {
-            setMapZoom(14);
-            onCoordsChange(9.0765, 7.4765);
-            Toast.show({
-              type: "info",
-              text1: "Radar Refreshed",
-              text2: `Tracking artisans active in ${locationTitle || "Abuja"}`,
-            });
-          }}
-        >
-          <Text
-            className="text-[13px] text-[#00A8E8]"
-            style={{ fontFamily: "Poppins-SemiBold" }}
-          >
-            Recenter
-          </Text>
+        <TouchableOpacity onPress={() => router.push("/explore" as any)}>
+          <Text style={styles.seeAllText}>Full Map »</Text>
         </TouchableOpacity>
       </View>
 
-      <View className="mb-6">
+      <Pressable
+        onPress={() => {
+          playMotionSound("whoosh");
+          router.push("/explore" as any);
+        }}
+        className="mb-4"
+      >
         <InteractiveMapCanvas
           lat={coords.lat}
           lon={coords.lon}
-          zoom={mapZoom}
+          zoom={14}
           mapLayer="streets"
           pinSize="md"
-          defaultDimensions={{ width: 340, height: 215 }}
+          defaultDimensions={{ width: 340, height: 180 }}
           onPinMoved={onCoordsChange}
           containerStyle={styles.mapContainer}
           renderOverlays={() => (
-            <>
-              {/* Surrounding Blue Artisan Pins on the Map */}
-              {displayedArtisans.slice(0, 5).map((artisan, idx) => {
-                const pos = MAP_PIN_POSITIONS[idx % MAP_PIN_POSITIONS.length];
-                return (
-                  <TouchableOpacity
-                    key={artisan.id}
-                    activeOpacity={0.85}
-                    onPress={() => setSelectedArtisan(artisan)}
-                    style={[
-                      styles.artisanMapPinWrapper,
-                      { top: pos.top, left: pos.left },
-                    ]}
-                    className="items-center"
-                  >
-                    <View
-                      style={styles.pinShadow}
-                      className="w-9 h-9 rounded-full bg-[#0099DF] border-2 border-white items-center justify-center"
-                    >
-                      <View className="w-2.5 h-2.5 rounded-full bg-white" />
-                    </View>
-                    <View className="w-2.5 h-2.5 bg-[#0099DF] rotate-45 -mt-1" />
-                  </TouchableOpacity>
-                );
-              })}
-
-              {/* Center Floating Pill Badge: "X nearby artisans" */}
-              <View
-                pointerEvents="none"
-                style={[styles.centerCountBadge, styles.badgeShadow]}
-                className="bg-white/95 px-4 py-1.5 rounded-full border border-[#B8E2F8] flex-row items-center"
+            <View
+              pointerEvents="none"
+              style={styles.centerCountBadge}
+              className="bg-white/95 px-4 py-1.5 rounded-full border border-[#D8E8FF] flex-row items-center"
+            >
+              <View className="w-2 h-2 rounded-full bg-[#1664F6] mr-1.5" />
+              <Text
+                className="text-[12px] text-[#071A38]"
+                style={{ fontFamily: "Poppins-SemiBold" }}
               >
-                <View className="w-2 h-2 rounded-full bg-primary mr-1.5" />
-                <Text
-                  className="text-[12px] text-[#003B73]"
-                  style={{ fontFamily: "Poppins-SemiBold" }}
-                >
-                  {displayedArtisans.length} verified pros nearby
-                </Text>
-              </View>
-
-              {/* Bottom-Right Floating GPS Recenter Button */}
-              <TouchableOpacity
-                activeOpacity={0.85}
-                onPress={() => {
-                  setMapZoom(14);
-                  onCoordsChange(9.0765, 7.4765);
-                  Toast.show({
-                    type: "info",
-                    text1: "Location Centered",
-                    text2: locationTitle || "Abuja, FCT",
-                  });
-                }}
-                style={[styles.gpsButton, styles.badgeShadow]}
-                className="w-10 h-10 rounded-full bg-white border border-[#DCEFFB] items-center justify-center"
-              >
-                <MaterialCommunityIcons
-                  name="crosshairs-gps"
-                  size={19}
-                  color="#0099DF"
-                />
-              </TouchableOpacity>
-            </>
+                {displayedArtisans.length} pros live • Tap to open radar
+              </Text>
+            </View>
           )}
         />
-      </View>
+      </Pressable>
 
-      {/* ============================================================
-          8. AVAILABLE ARTISANS NEAR YOU (LIST)
-         ============================================================ */}
-      <View className="flex-row items-center justify-between mb-3">
-        <Text
-          className="text-[17px] text-[#003B73]"
-          style={{ fontFamily: "Poppins-SemiBold" }}
-        >
-          Available Artisans Near You
-        </Text>
-        <TouchableOpacity
-          activeOpacity={0.7}
-          onPress={() => setShowAllArtisans((prev) => !prev)}
-        >
-          <Text
-            className="text-[13px] text-[#00A8E8]"
-            style={{ fontFamily: "Poppins-SemiBold" }}
-          >
-            {showAllArtisans ? "Show Less" : "See All"}
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      <View className="mb-4">
-        {(showAllArtisans ? displayedArtisans : displayedArtisans.slice(0, 3)).map(
-          (artisan) => (
-            <TouchableOpacity
-              key={artisan.id}
-              activeOpacity={0.88}
-              onPress={() => setSelectedArtisan(artisan)}
-              style={styles.cardShadow}
-              className="bg-white rounded-2xl p-3.5 mb-3 border border-[#DCEFFB] flex-row items-center"
-            >
-              {/* Artisan Portrait */}
-              <View className="w-16 h-16 rounded-2xl overflow-hidden bg-primary-50 border border-[#D6ECFA]">
-                <Image
-                  source={artisan.avatarSource}
-                  className="w-full h-full"
-                  resizeMode="cover"
-                />
-              </View>
-
-              {/* Artisan Info */}
-              <View className="flex-1 ml-3.5 pr-2">
-                <Text
-                  className="text-[15.5px] text-[#003B73]"
-                  style={{ fontFamily: "Poppins-Bold" }}
-                  numberOfLines={1}
-                >
-                  {artisan.name}
-                </Text>
-                <Text
-                  className="text-[13px] text-[#5B7C99] mb-1.5"
-                  style={{ fontFamily: "Poppins-Regular" }}
-                >
-                  {artisan.trade}
-                </Text>
-                <View className="flex-row items-center">
-                  <Ionicons name="star" size={14} color="#F59E0B" />
-                  <Text
-                    className="text-[13px] text-[#003B73] ml-1"
-                    style={{ fontFamily: "Poppins-Bold" }}
-                  >
-                    {artisan.rating}
-                  </Text>
-                  <Text
-                    className="text-[12.5px] text-[#5B7C99] ml-1"
-                    style={{ fontFamily: "Poppins-Regular" }}
-                  >
-                    ({artisan.reviews})
-                  </Text>
-                </View>
-              </View>
-
-              {/* Right Meta Column: Chevron + Distance + Available Now Pill */}
-              <View className="items-end justify-between self-stretch py-0.5">
-                <Ionicons name="chevron-forward" size={16} color="#7A9BB8" />
-
-                <Text
-                  className="text-[12.5px] text-[#5B7C99] my-1"
-                  style={{ fontFamily: "Poppins-Medium" }}
-                >
-                  {artisan.distance}
-                </Text>
-
-                <View className="flex-row items-center bg-[#E8F8F0] border border-[#B2F0D2] px-2.5 py-0.5 rounded-full">
-                  <Ionicons name="checkmark-circle" size={12} color="#10B981" />
-                  <Text
-                    className="text-[10.5px] text-[#059669] ml-1"
-                    style={{ fontFamily: "Poppins-SemiBold" }}
-                  >
-                    Available Now
-                  </Text>
-                </View>
-              </View>
-            </TouchableOpacity>
-          )
-        )}
-      </View>
-
-      {/* ============================================================
-          CUSTOMER INTERACTION MODALS
-          1. Artisan Quick View Sheet
-          2. Schedule & Booking Slot Modal
-          3. Order Summary & Escrow Payment Modal
-          4. Live GPS Tracking Modal
-         ============================================================ */}
-      <ArtisanQuickViewModal
-        visible={!!selectedArtisan}
-        artisan={selectedArtisan}
-        isFavorite={
-          selectedArtisan ? favoriteIds.includes(selectedArtisan.id) : false
-        }
-        onToggleFavorite={toggleFavorite}
-        onClose={() => setSelectedArtisan(null)}
-        onBookNow={(artisan) => {
-          setSelectedArtisan(null);
-          setBookingArtisan(artisan);
+      {/* MODALS */}
+      <GlossyTopDrawer
+        visible={showNotifDrawer}
+        onClose={() => setShowNotifDrawer(false)}
+        items={drawerItems}
+        onClearAll={clearAllNotifications}
+        onDismissItem={dismissNotification}
+        onPressItem={(id) => {
+          const found = notifications.find((n) => n.id === id);
+          if (found) {
+            markNotificationRead(id);
+            setShowNotifDrawer(false);
+            setSelectedNotif(found);
+          }
         }}
-        onSendMessage={(artisan) => {
-          setSelectedArtisan(null);
-          router.push({
-            pathname: "/(tabs)/support",
-            params: { artisanName: artisan.name, artisanTrade: artisan.trade },
+        onOpenSettings={() => {
+          setShowNotifDrawer(false);
+          setShowNotifPrefs(true);
+        }}
+      />
+
+      <NotificationDetailModal
+        visible={!!selectedNotif}
+        notification={selectedNotif}
+        onClose={() => setSelectedNotif(null)}
+        onDismissNotification={dismissNotification}
+        onOpenPreferences={() => setShowNotifPrefs(true)}
+      />
+
+      <NotificationPreferencesModal
+        visible={showNotifPrefs}
+        onClose={() => setShowNotifPrefs(false)}
+      />
+
+      <AvatarBadgePickerModal
+        visible={showAvatarPicker}
+        selectedId={selectedBadge.id}
+        onClose={() => setShowAvatarPicker(false)}
+        onConfirm={(opt) => {
+          setSelectedBadge(opt);
+          showIsland({
+            title: "Badge Updated",
+            subtitle: `${opt.label} saved`,
+            avatar: opt.image,
+            tone: "success",
           });
         }}
+      />
+
+      <SmartFilterModal
+        visible={showFilterModal}
+        filters={filters}
+        onClose={() => setShowFilterModal(false)}
+        onApply={(next) => {
+          setFilters(next);
+          showIsland({
+            title: "Filters Applied",
+            subtitle: `Up to ₦${(next.maxBudget / 1000).toFixed(0)}k • ${next.minRating.toFixed(1)}★+`,
+            tone: "info",
+          });
+        }}
+      />
+
+      <PromoOffersModal
+        visible={showPromoModal}
+        onClose={() => setShowPromoModal(false)}
+      />
+
+      <EmergencyUrgentModal
+        visible={showUrgentModal}
+        onClose={() => setShowUrgentModal(false)}
       />
 
       <ScheduleBookingModal
@@ -1097,30 +1054,13 @@ export function CustomerHomeView({
         onClose={() => setBookingScheduleData(null)}
         onBookingConfirmed={() => {
           setBookingScheduleData(null);
-          router.push("/(tabs)/jobs");
-        }}
-      />
-
-      <LiveTrackingModal
-        visible={showLiveTrackingModal}
-        data={activeBooking}
-        onClose={() => setShowLiveTrackingModal(false)}
-        onCallArtisan={(name) => {
-          Toast.show({
-            type: "info",
-            text1: "Calling Artisan",
-            text2: `Connecting to ${name} (+234 812 345 6789)...`,
+          setCelebrateTick((t) => t + 1);
+          showIsland({
+            title: "Booking Confirmed!",
+            subtitle: "Artisan dispatched • Live tracking ready",
+            tone: "reward",
           });
-        }}
-        onChatArtisan={(name) => {
-          setShowLiveTrackingModal(false);
-          router.push({
-            pathname: "/(tabs)/support",
-            params: {
-              artisanName: name,
-              artisanTrade: activeBooking.artisanTrade,
-            },
-          });
+          router.push(`/booking-tracking/${ARTISANS[0].id}` as any);
         }}
       />
     </View>
@@ -1128,173 +1068,480 @@ export function CustomerHomeView({
 }
 
 const styles = StyleSheet.create({
-  filterScroll: {
+  topBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 12,
+  },
+  avatarRing: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    overflow: "hidden",
+    borderWidth: 2,
+    borderColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+    ...shadows.card,
+  },
+  avatarImg: {
+    width: "100%",
+    height: "100%",
+  },
+  locationCenter: {
+    flex: 1,
+    alignItems: "center",
+    paddingHorizontal: 10,
+  },
+  locationEyebrow: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 11.5,
+    color: colors.brand.slate,
+  },
+  locationValue: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 13.5,
+    color: colors.brand.ink,
+    marginLeft: 4,
+    maxWidth: 190,
+  },
+  bellCircle: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: "rgba(255,255,255,0.95)",
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorder,
+    alignItems: "center",
+    justifyContent: "center",
+    position: "relative",
+    ...shadows.card,
+  },
+  bellDot: {
+    position: "absolute",
+    top: 9,
+    right: 10,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.brand.royal,
+    borderWidth: 1.5,
+    borderColor: "#FFFFFF",
+  },
+  utilityStrip: {
+    gap: 8,
     paddingRight: 8,
   },
-  avatarShadow: {
-    ...Platform.select({
-      ios: {
-        shadowColor: "#003B73",
-        shadowOffset: { width: 0, height: 3 },
-        shadowOpacity: 0.12,
-        shadowRadius: 6,
-      },
-      android: {
-        elevation: 3,
-      },
-    }),
-  },
-  heroCardShadow: {
-    ...Platform.select({
-      ios: {
-        shadowColor: "#0088CC",
-        shadowOffset: { width: 0, height: 8 },
-        shadowOpacity: 0.25,
-        shadowRadius: 16,
-      },
-      android: {
-        elevation: 6,
-      },
-    }),
-  },
-  heroCircleLarge: {
-    width: 170,
-    height: 170,
-    top: -45,
-    right: -35,
-  },
-  heroCircleSmall: {
-    width: 90,
-    height: 90,
-    bottom: -25,
-    right: 65,
-  },
-  heroRouteWave: {
-    width: 150,
-    height: 110,
-    right: -25,
-    bottom: -30,
-    transform: [{ rotate: "-18deg" }],
-  },
-  heroRouteWaveInner: {
-    width: 120,
-    height: 85,
-    right: -15,
-    bottom: -20,
-    transform: [{ rotate: "-18deg" }],
-  },
-  heroPinsCluster: {
-    position: "absolute",
-    top: 16,
-    right: 18,
+  utilityChip: {
     flexDirection: "row",
-    alignItems: "flex-start",
+    alignItems: "center",
+    backgroundColor: "rgba(255,255,255,0.94)",
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.brand.iceBorder,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    gap: 5,
   },
-  pinShadow: {
-    ...Platform.select({
-      ios: {
-        shadowColor: "#003B73",
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.2,
-        shadowRadius: 6,
-      },
-      android: {
-        elevation: 4,
-      },
-    }),
+  utilityChipText: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 11.5,
+    color: colors.brand.ink,
   },
-  viewBtnShadow: {
-    ...Platform.select({
-      ios: {
-        shadowColor: "#002B54",
-        shadowOffset: { width: 0, height: 3 },
-        shadowOpacity: 0.22,
-        shadowRadius: 5,
-      },
-      android: {
-        elevation: 3,
-      },
-    }),
+  utilityChipUrgent: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: colors.brand.royal,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    gap: 4,
+    ...shadows.blueGlow,
   },
-  quickActionCard: {
-    width: "23.5%",
+  utilityChipUrgentText: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 11.5,
+    color: "#FFFFFF",
   },
-  cardShadow: {
-    ...Platform.select({
-      ios: {
-        shadowColor: "#003B73",
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.06,
-        shadowRadius: 10,
-      },
-      android: {
-        elevation: 2,
-      },
-    }),
+  // Stacked Command Card (Image 1 Left)
+  commandCardShell: {
+    marginBottom: 18,
   },
-  bookBtnShadow: {
-    ...Platform.select({
-      ios: {
-        shadowColor: "#0088CC",
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.25,
-        shadowRadius: 8,
-      },
-      android: {
-        elevation: 3,
-      },
-    }),
+  commandTopCap: {
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    paddingHorizontal: 15,
+    paddingTop: 13,
+    paddingBottom: 24,
+    ...shadows.blueGlow,
+  },
+  capMiniAvatar: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1.5,
+    borderColor: "rgba(255,255,255,0.8)",
+  },
+  capTitle: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 13.5,
+    color: "#FFFFFF",
+  },
+  capSub: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 11,
+    color: "rgba(225,240,255,0.85)",
+  },
+  capActionPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "rgba(255,255,255,0.22)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.38)",
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 999,
+    gap: 4,
+  },
+  capActionText: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 10.5,
+    color: "#FFFFFF",
+    letterSpacing: 0.5,
+  },
+  capDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: "rgba(255,255,255,0.35)",
+  },
+  capDotActive: {
+    width: 14,
+    backgroundColor: "#FFFFFF",
+  },
+  commandWhiteDeck: {
+    marginTop: -14,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 24,
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorder,
+    padding: 12,
+    ...shadows.raised,
+  },
+  searchInputRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    height: 44,
+    paddingHorizontal: 6,
+    marginBottom: 10,
+  },
+  filterIconBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 14,
+    backgroundColor: colors.brand.iceTint,
+    borderWidth: 1,
+    borderColor: colors.brand.iceBorder,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  embeddedCatScroll: {
+    gap: 8,
+    paddingHorizontal: 2,
+  },
+  catChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#F5F9FF",
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.brand.iceBorder,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 6,
+  },
+  catChipActive: {
+    backgroundColor: colors.brand.royal,
+    borderColor: colors.brand.royal,
+  },
+  catChipText: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 12,
+    color: colors.brand.ink,
+  },
+  commandChevronWrap: {
+    alignItems: "center",
+    marginTop: 4,
+  },
+  // Section Headers
+  sectionTitle: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 17.5,
+    color: colors.brand.ink,
+  },
+  countBadge: {
+    marginLeft: 8,
+    backgroundColor: colors.brand.royal,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  countBadgeText: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 11,
+    color: "#FFFFFF",
+  },
+  seeAllText: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 12.5,
+    color: colors.brand.royal,
+  },
+  filterSummaryText: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 12,
+    color: colors.brand.slate,
+  },
+  // Photo Cards (Image 1 Left)
+  photoCarousel: {
+    gap: 13,
+    paddingRight: 8,
+  },
+  photoCard: {
+    width: 218,
+    height: 258,
+    borderRadius: 26,
+    borderCurve: "continuous",
+    overflow: "hidden",
+    backgroundColor: colors.brand.iceTint,
+    borderWidth: 1.5,
+    borderColor: "#FFFFFF",
+    justifyContent: "space-between",
+    ...shadows.raised,
+  },
+  photoTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    padding: 11,
+  },
+  ratingGlassPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "rgba(255, 255, 255, 0.9)",
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    gap: 4,
+  },
+  ratingGlassText: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 11,
+    color: colors.brand.ink,
+  },
+  photoIconCircle: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: "rgba(7, 26, 56, 0.36)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.35)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  photoBottomOverlay: {
+    paddingHorizontal: 13,
+    paddingTop: 28,
+    paddingBottom: 13,
+  },
+  photoCardTitle: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 16,
+    color: "#FFFFFF",
+  },
+  photoCardSub: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 11.5,
+    color: "rgba(225, 240, 255, 0.88)",
+    marginLeft: 4,
+  },
+  photoPriceLabel: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 10,
+    color: "rgba(215, 232, 255, 0.82)",
+  },
+  photoPriceValue: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 14,
+    color: "#FFFFFF",
+  },
+  photoBookPill: {
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+    borderRadius: 999,
+    overflow: "hidden",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.38)",
+  },
+  photoBookText: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 11.5,
+    color: "#FFFFFF",
+  },
+  // Recommended Glossy Cards (Image 2 Left)
+  recCard: {
+    width: 248,
+    borderRadius: 26,
+    borderCurve: "continuous",
+    padding: 16,
+    overflow: "hidden",
+    borderWidth: 1.5,
+  },
+  recCardBlue: {
+    borderColor: "rgba(255,255,255,0.4)",
+    ...shadows.blueGlow,
+  },
+  recCardWhite: {
+    borderColor: colors.brand.iceBorder,
+    ...shadows.card,
+  },
+  recLogoCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  recBrand: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 13.5,
+    color: "#FFFFFF",
+  },
+  recLocation: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 11,
+    color: "rgba(235, 246, 255, 0.88)",
+  },
+  ribbonBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 12,
+    backgroundColor: "rgba(255,255,255,0.22)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  recTitle: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 16.5,
+    color: "#FFFFFF",
+  },
+  recPrice: {
+    fontFamily: "Poppins-Medium",
+    fontSize: 12,
+    color: "rgba(235, 246, 255, 0.9)",
+    marginTop: 2,
+  },
+  miniStackAvatar: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    borderWidth: 2,
+    borderColor: "#FFFFFF",
+  },
+  miniStackCount: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: "#FFFFFF",
+    marginLeft: -8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  miniStackCountText: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 9.5,
+    color: colors.brand.royal,
+  },
+  recApplyPill: {
+    backgroundColor: "rgba(255,255,255,0.26)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.45)",
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 999,
+  },
+  recApplyText: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 12,
+    color: "#FFFFFF",
+  },
+  // Latest Cards (Image 2 Left)
+  latestAvatar: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.brand.iceBorder,
+  },
+  latestBrand: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 14,
+    color: colors.brand.ink,
+  },
+  latestLoc: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 11.5,
+    color: colors.brand.slate,
+  },
+  trustedLabel: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 11,
+    color: colors.semantic.success,
+  },
+  latestTitle: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 15.5,
+    color: colors.brand.ink,
+    marginTop: 2,
+  },
+  latestBudget: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 12.5,
+    color: colors.brand.royal,
+    marginTop: 1,
+  },
+  latestTag: {
+    backgroundColor: colors.brand.iceTint,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.brand.iceBorder,
+    paddingHorizontal: 11,
+    paddingVertical: 4,
+  },
+  latestTagText: {
+    fontFamily: "Poppins-Medium",
+    fontSize: 11,
+    color: colors.brand.slate,
   },
   mapContainer: {
     width: "100%",
-    height: 215,
-    borderRadius: 22,
+    height: 180,
+    borderRadius: 24,
     borderWidth: 1.5,
-    borderColor: "#D0E8F8",
+    borderColor: colors.brand.iceBorder,
     backgroundColor: "#E8F4FC",
     overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
     position: "relative",
-    ...Platform.select({
-      ios: {
-        shadowColor: "#003B73",
-        shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.08,
-        shadowRadius: 12,
-      },
-      android: {
-        elevation: 3,
-      },
-    }),
-  },
-  artisanMapPinWrapper: {
-    position: "absolute",
-    zIndex: 10,
+    ...shadows.card,
   },
   centerCountBadge: {
     position: "absolute",
-    top: "52%",
+    bottom: 14,
     alignSelf: "center",
     zIndex: 15,
-  },
-  gpsButton: {
-    position: "absolute",
-    bottom: 12,
-    right: 12,
-    zIndex: 15,
-  },
-  badgeShadow: {
-    ...Platform.select({
-      ios: {
-        shadowColor: "#003B73",
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.14,
-        shadowRadius: 8,
-      },
-      android: {
-        elevation: 4,
-      },
-    }),
+    ...shadows.card,
   },
 });

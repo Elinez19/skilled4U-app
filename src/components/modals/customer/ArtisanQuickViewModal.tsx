@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
+import { GlossyButton } from "../../motion/GlossyButton";
 import {
   Image,
   Modal,
@@ -84,7 +85,7 @@ export function ArtisanQuickViewModal({
                     <Ionicons
                       name={isFavorite ? "heart" : "heart-outline"}
                       size={20}
-                      color={isFavorite ? "#EF4444" : "#003B73"}
+                      color={isFavorite ? "#1664F6" : "#003B73"}
                     />
                   </TouchableOpacity>
 
@@ -138,7 +139,7 @@ export function ArtisanQuickViewModal({
                   {/* Rating & Distance Row */}
                   <View className="flex-row items-center justify-between mb-3.5">
                     <View className="flex-row items-center">
-                      <Ionicons name="star" size={16} color="#F59E0B" />
+                      <Ionicons name="star" size={16} color="#1664F6" />
                       <Text
                         className="text-[14px] text-[#003B73] ml-1"
                         style={{ fontFamily: "Poppins-Bold" }}
@@ -170,14 +171,14 @@ export function ArtisanQuickViewModal({
 
                   {/* Verification Badges */}
                   <View className="flex-row flex-wrap mb-4">
-                    <View className="flex-row items-center bg-[#E8F8F0] border border-[#B2F0D2] px-2.5 py-1 rounded-full mr-2 mb-1.5">
+                    <View className="flex-row items-center bg-[#EDF5FF] border border-[#B8D8FF] px-2.5 py-1 rounded-full mr-2 mb-1.5">
                       <Ionicons
                         name="shield-checkmark"
                         size={13}
-                        color="#10B981"
+                        color="#1664F6"
                       />
                       <Text
-                        className="text-[11px] text-[#059669] ml-1"
+                        className="text-[11px] text-[#083AA8] ml-1"
                         style={{ fontFamily: "Poppins-SemiBold" }}
                       >
                         Verified
@@ -283,19 +284,15 @@ export function ArtisanQuickViewModal({
                       </TouchableOpacity>
                     )}
 
-                    <TouchableOpacity
-                      activeOpacity={0.85}
-                      onPress={() => onBookNow(artisan)}
-                      style={styles.bookBtnShadow}
-                      className="flex-1 bg-primary py-3.5 rounded-full items-center"
-                    >
-                      <Text
-                        className="text-[15px] text-white"
-                        style={{ fontFamily: "Poppins-SemiBold" }}
-                      >
-                        Book Appointment
-                      </Text>
-                    </TouchableOpacity>
+                    <View className="flex-1">
+                      <GlossyButton
+                        title="Book Appointment"
+                        variant="blue"
+                        size="md"
+                        rightIcon="chevron-forward"
+                        onPress={() => onBookNow(artisan)}
+                      />
+                    </View>
                   </View>
                 </View>
               </ScrollView>

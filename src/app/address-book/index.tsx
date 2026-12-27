@@ -3,6 +3,7 @@ import React from "react";
 import { StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AddressFlowStep, AddressManagerView } from "../../components/location/AddressManagerView";
+import { GlossyBackdrop } from "../../components/motion";
 
 export default function AddressBookScreen() {
   const router = useRouter();
@@ -17,6 +18,7 @@ export default function AddressBookScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
+      <GlossyBackdrop variant="app" />
       <View style={styles.container}>
         <AddressManagerView
           role={role}
@@ -47,7 +49,7 @@ export default function AddressBookScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#F4FAFF",
+    backgroundColor: "#EDF5FF",
   },
   container: {
     flex: 1,

@@ -1,52 +1,58 @@
-import { Button } from "@/components/Button";
-import { OnboardingSlide } from "@/components/OnboardingSlide";
+import {
+  CelebrationBurst,
+  GlossyBackdrop,
+  GlossyButton,
+  StoryProgressBar,
+} from "@/components/motion";
 import { images } from "@/constants/images";
-import { CUSTOMER_ONBOARDING_SERVICES, OnboardingServiceItem } from "@/data/categories";
+import { colors, gradients, shadows } from "@/constants/theme";
+import {
+  CUSTOMER_ONBOARDING_SERVICES,
+  OnboardingServiceItem,
+} from "@/data/categories";
+import { triggerLightHaptic, triggerSelectionHaptic } from "@/motion/haptics";
+import { playMotionSound } from "@/motion/sounds";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { LinearGradient } from "expo-linear-gradient";
 import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
-  Animated,
-  Easing,
+  Dimensions,
   Image,
-  Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from "react-native";
+import Animated, { FadeIn, FadeInDown } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
-import Swiper from "react-native-swiper";
 
-const AUTOPLAY_DURATION_MS = 4200;
+const { width, height } = Dimensions.get("window");
 
 const CUSTOMER_SLIDES = [
   {
-    id: "slide-1",
-    stepLabel: "Discover Nearby Pros",
-    heading: "Skilled Hands.\nCloser to You.",
-    description: "Find trusted artisans near you\nfor all your home and business needs.",
-    imageSource: images.onboardingHeroArtisan,
-    badgeText: "4.9 ★ Verified Local Artisans",
+    id: "discover",
+    title: "Meet Verified Pros",
+    subtitle: "Vetted artisans ready near you.",
+    image: images.onboardingHeroArtisan,
+    cta: "Continue",
   },
   {
-    id: "slide-2",
-    stepLabel: "Vetted & Insured",
-    heading: "Verified & Vetted\nProfessionals.",
-    description: "Every artisan is background-checked, rated\nby real clients, and insured for your peace of mind.",
-    imageSource: images.onboardingHeroVerified,
-    badgeText: "100% Background Checked",
+    id: "track",
+    title: "Track Live Arrival",
+    subtitle: "Real-time GPS & secure escrow.",
+    image: images.onboardingHeroVerified,
+    cta: "Continue",
   },
   {
-    id: "slide-3",
-    stepLabel: "Instant Dispatch",
-    heading: "Book & Track\nin Real Time.",
-    description: "Schedule services at your convenience and\ntrack your artisan's arrival right to your door.",
-    imageSource: images.onboardingHeroTools,
-    badgeText: "Live GPS Arrival Tracking",
+    id: "celebrate",
+    title: "Quality Guaranteed",
+    subtitle: "Rated work, every single time.",
+    image: images.onboardingHeroTools,
+    cta: "Choose services",
   },
 ];
 
@@ -56,71 +62,46 @@ export default function OnboardingScreen() {
     params.role === "artisan" ? "artisan" : "customer"
   );
 
-  // Open directly on "What service do you need?" unless explicitly requesting slides,
-  // avoiding duplicate welcome slides after the AppLauncherScreen.
-  const swiperRef = useRef<Swiper>(null);
-  const [activeIndex, setActiveIndex] = useState(0);
-  const [isAutoPlayPaused, setIsAutoPlayPaused] = useState(false);
-  const [showChooseService, setShowChooseService] = useState(
-    params.step !== "slides"
+  // 0, 1, 2 = Hero Story Slides | 3 = Choose Service Grid
+  const [stepIndex, setStepIndex] = useState<number>(
+    params.step === "services" ? 3 : 0
   );
   const [serviceSearch, setServiceSearch] = useState("");
-  const [selectedServices, setSelectedServices] = useState<string[]>(["plumbing"]);
-
-  const slideProgress = useRef(new Animated.Value(0)).current;
+  const [selectedServices, setSelectedServices] = useState<string[]>([
+    "plumbing",
+  ]);
+  const [celebrateTick, setCelebrateTick] = useState(0);
 
   useEffect(() => {
-    if (role !== "customer" || showChooseService || isAutoPlayPaused) {
-      slideProgress.stopAnimation();
-      return;
+    if (stepIndex === 2) {
+      setCelebrateTick((t) => t + 1);
     }
+  }, [stepIndex]);
 
-    slideProgress.setValue(0);
-    const anim = Animated.timing(slideProgress, {
-      toValue: 1,
-      duration: AUTOPLAY_DURATION_MS,
-      easing: Easing.linear,
-      useNativeDriver: false,
-    });
-
-    anim.start(({ finished }) => {
-      if (finished) {
-        if (activeIndex < CUSTOMER_SLIDES.length - 1) {
-          swiperRef.current?.scrollBy(1, true);
-        } else {
-          swiperRef.current?.scrollBy(-(CUSTOMER_SLIDES.length - 1), true);
-        }
-      }
-    });
-
-    return () => {
-      anim.stop();
-    };
-  }, [activeIndex, role, showChooseService, isAutoPlayPaused, slideProgress]);
-
-  const progressFillWidth = slideProgress.interpolate({
-    inputRange: [0, 1],
-    outputRange: ["0%", "100%"],
-  });
+  const goToStep = useCallback((next: number) => {
+    playMotionSound("whoosh");
+    setStepIndex(next);
+  }, []);
 
   const toggleService = (id: string) => {
+    triggerSelectionHaptic();
+    playMotionSound("tap");
     setSelectedServices((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
   };
 
-  const handleCustomerSlideNext = () => {
-    if (activeIndex < CUSTOMER_SLIDES.length - 1) {
-      swiperRef.current?.scrollBy(1, true);
-    } else {
-      setShowChooseService(true);
+  const handleBack = () => {
+    triggerLightHaptic();
+    playMotionSound("tap");
+    if (role === "customer" && stepIndex > 0) {
+      setStepIndex((prev) => prev - 1);
+      return;
     }
-  };
-
-  const jumpToSlide = (targetIdx: number) => {
-    const delta = targetIdx - activeIndex;
-    if (delta !== 0) {
-      swiperRef.current?.scrollBy(delta, true);
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/");
     }
   };
 
@@ -133,93 +114,93 @@ export default function OnboardingScreen() {
     } catch {
       // ignore storage errors
     }
+    playMotionSound("confirm");
     router.push("/(auth)/sign-up?role=customer");
   };
 
-  const renderServiceIcon = (item: OnboardingServiceItem) => {
+  const renderServiceIcon = (
+    item: OnboardingServiceItem,
+    isSelected: boolean
+  ) => {
+    const iconColor = isSelected ? "#FFFFFF" : colors.brand.royal;
     if (item.iconFamily === "MaterialCommunityIcons") {
       return (
         <MaterialCommunityIcons
           name={item.iconName as any}
-          size={24}
-          color="#0099DF"
+          size={19}
+          color={iconColor}
         />
       );
     }
-    return <Ionicons name={item.iconName as any} size={23} color="#0099DF" />;
+    return <Ionicons name={item.iconName as any} size={19} color={iconColor} />;
   };
 
   // ==========================================================
-  // ARTISAN WELCOME SCREEN (Matches skilled4-Artisan-Onboarding-hero-screen.png)
+  // ARTISAN WELCOME (Pure Glossy Gradient + Big Bold Transparent Art)
   // ==========================================================
   if (role === "artisan") {
     return (
       <SafeAreaView style={styles.safeArea}>
-        <View className="flex-1 justify-between pb-6">
-          {/* Top Role Switch / Back Bar */}
-          <View className="flex-row items-center justify-between px-6 pt-2">
-            <TouchableOpacity
-              onPress={() => {
-                if (router.canGoBack()) {
-                  router.back();
-                } else {
-                  setRole("customer");
-                }
-              }}
-              className="w-10 h-10 rounded-full bg-white border border-[#D6ECFA] items-center justify-center"
-            >
-              <Ionicons name="arrow-back" size={20} color="#003B73" />
-            </TouchableOpacity>
+        <GlossyBackdrop variant="onboarding" />
 
-            <TouchableOpacity
-              onPress={() => setRole("customer")}
-              className="px-3.5 py-1.5 rounded-full bg-[#E6F7FF] border border-[#B8E2F8]"
-            >
-              <Text
-                className="text-[12px] text-[#003B73] px-1"
-                style={{ fontFamily: "Poppins-Medium" }}
+        <View style={styles.screenPad}>
+          {/* Top Instagram-style single active bar + back/switch row */}
+          <View>
+            <StoryProgressBar totalSteps={2} currentStep={0} />
+            <View style={styles.topControlsRow}>
+              <Pressable onPress={handleBack} style={styles.backCircle}>
+                <Ionicons
+                  name="chevron-back"
+                  size={20}
+                  color={colors.brand.ink}
+                />
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  triggerSelectionHaptic();
+                  playMotionSound("tap");
+                  setRole("customer");
+                }}
+                style={styles.skipPill}
               >
-                Switch{"\u00A0"}to{"\u00A0"}Client
-              </Text>
-            </TouchableOpacity>
+                <Text style={styles.skipPillText}>Client</Text>
+              </Pressable>
+            </View>
           </View>
 
-          <OnboardingSlide
-            heading={"Turn Your\nSkills Into Income"}
-            description={
-              "Join Skilled4U and get matched with\nnearby clients who need your expertise."
-            }
-            imageSource={images.onboardingHeroArtisan}
-            align="left"
-            showBrandHeader={true}
-            brandSubtitle="Skilled Hands. Closer to You."
-          />
+          {/* Big & Bold Transparent Hero */}
+          <Animated.View
+            entering={FadeInDown.duration(320)}
+            style={styles.heroStage}
+          >
+            <Image
+              source={images.onboardingHeroArtisan}
+              style={styles.bigHeroImage}
+              resizeMode="contain"
+            />
+          </Animated.View>
 
-          <View className="px-6 pt-2">
-            <Button
-              title="Get Started"
+          {/* Minimal Copy + Matching Glossy Blue & White CTAs */}
+          <View>
+            <Text style={styles.slideTitle}>Earn With Your Craft</Text>
+            <Text style={styles.slideSubtitle}>
+              Nearby jobs & instant payouts.
+            </Text>
+
+            <GlossyButton
+              title="Get started"
+              variant="blue"
+              rightIcon="chevron-forward"
               onPress={() => router.push("/(auth)/sign-up?role=artisan")}
-              className="mb-4"
+              style={{ marginBottom: 12 }}
             />
 
-            <View className="flex-row items-center justify-center">
-              <Text
-                className="text-[14px] text-[#5B7C99]"
-                style={{ fontFamily: "Poppins-Regular" }}
-              >
-                Already have an account?{" "}
-              </Text>
-              <TouchableOpacity
-                onPress={() => router.push("/(auth)/sign-in?role=artisan")}
-              >
-                <Text
-                  className="text-[14px] text-[#00A8E8] px-1"
-                  style={{ fontFamily: "Poppins-SemiBold" }}
-                >
-                  Log{"\u00A0"}In
-                </Text>
-              </TouchableOpacity>
-            </View>
+            <GlossyButton
+              title="I already have an account"
+              variant="whiteBlue"
+              onPress={() => router.push("/(auth)/sign-in?role=artisan")}
+            />
           </View>
         </View>
       </SafeAreaView>
@@ -227,175 +208,117 @@ export default function OnboardingScreen() {
   }
 
   // ==========================================================
-  // CUSTOMER CHOOSE SERVICE SCREEN (Matches skilled4-onboarding-choose-service.png)
+  // STEP 4: CHOOSE SERVICE GRID (Instagram Top Progress + Minimal Copy)
   // ==========================================================
-  if (showChooseService) {
-    const filteredServices = CUSTOMER_ONBOARDING_SERVICES.filter((s) =>
-      s.title.toLowerCase().includes(serviceSearch.toLowerCase())
+  if (stepIndex === 3) {
+    const filteredServices = CUSTOMER_ONBOARDING_SERVICES.filter(
+      (s) =>
+        s.id !== "more" &&
+        s.title.toLowerCase().includes(serviceSearch.toLowerCase())
     );
-    const gridServices = filteredServices.filter((s) => s.id !== "more");
-    const moreItem = filteredServices.find((s) => s.id === "more");
 
     return (
       <SafeAreaView style={styles.safeArea}>
-        <Image
-          source={images.onboardingBg}
-          style={styles.bgOverlay}
-          resizeMode="cover"
-        />
-        <View className="flex-1 px-6 pt-2 pb-6 justify-between">
-          {/* Header Bar */}
-          <View>
-            <View className="flex-row items-center justify-between mb-4">
-              <View className="flex-row items-center flex-1 mr-2">
-                <TouchableOpacity
-                  onPress={() => {
-                    if (router.canGoBack()) {
-                      router.back();
-                    } else {
-                      setShowChooseService(false);
-                    }
-                  }}
-                  className="w-10 h-10 rounded-full bg-white border border-[#D6ECFA] items-center justify-center mr-2.5"
-                >
-                  <Ionicons name="arrow-back" size={20} color="#003B73" />
-                </TouchableOpacity>
-                <Image
-                  source={images.logoIcon}
-                  style={styles.smallLogoIcon}
-                  resizeMode="contain"
-                />
-                <Text
-                  className="ml-1 text-[20px] text-[#003B73] pr-1"
-                  style={{ fontFamily: "Poppins-Bold" }}
-                >
-                  Skilled<Text className="text-[#00A8E8]">4U</Text>
-                </Text>
-              </View>
+        <GlossyBackdrop variant="onboarding" />
 
-              <TouchableOpacity
-                onPress={() => router.push("/(auth)/sign-in?role=customer")}
-                className="px-3.5 py-1.5 rounded-full bg-white border border-[#D6ECFA] shrink-0"
-              >
-                <Text
-                  className="text-[12px] text-[#003B73] px-1"
-                  style={{ fontFamily: "Poppins-SemiBold" }}
-                >
-                  Sign{"\u00A0"}In
-                </Text>
-              </TouchableOpacity>
+        <View style={styles.screenPad}>
+          {/* Instagram-Style Top Progress Indicator Lines */}
+          <View>
+            <StoryProgressBar
+              totalSteps={4}
+              currentStep={3}
+              onSelectStep={goToStep}
+            />
+
+            <View style={styles.topControlsRow}>
+              <Pressable onPress={handleBack} style={styles.backCircle}>
+                <Ionicons
+                  name="chevron-back"
+                  size={20}
+                  color={colors.brand.ink}
+                />
+              </Pressable>
+
+              <Text style={styles.chooseTitleInline}>What do you need?</Text>
+
+              <View style={{ width: 40 }} />
             </View>
 
-            {/* Title & Subtitle */}
-            <Text
-              className="w-full text-[24px] text-[#003B73] mb-1"
-              style={{ fontFamily: "Poppins-Bold" }}
-            >
-              What service do you need?
-            </Text>
-            <Text
-              className="w-full text-[13px] text-[#5B7C99] mb-3"
-              style={{ fontFamily: "Poppins-Regular" }}
-            >
-              Select one or more services to personalize your experience.
-            </Text>
-
-            {/* Search Input */}
-            <View className="flex-row items-center bg-white border border-[#D6ECFA] rounded-full px-4 h-12 mb-4">
-              <Ionicons name="search-outline" size={19} color="#7A9BB8" />
+            {/* Clean Glossy Search Pill */}
+            <View style={styles.searchPill}>
+              <Ionicons
+                name="search-outline"
+                size={18}
+                color={colors.brand.slate}
+              />
               <TextInput
                 value={serviceSearch}
                 onChangeText={setServiceSearch}
-                placeholder="Search for a service..."
-                placeholderTextColor="#8AA8C4"
-                className="flex-1 ml-2.5 text-[14px] text-[#003B73] h-full"
+                placeholder="Search services..."
+                placeholderTextColor="#89A3C4"
+                className="flex-1 ml-2.5 text-[14px] text-[#071A38] h-full"
                 style={{ fontFamily: "Poppins-Regular" }}
               />
               {serviceSearch.length > 0 ? (
-                <TouchableOpacity onPress={() => setServiceSearch("")}>
-                  <Ionicons name="close-circle" size={18} color="#8AA8C4" />
-                </TouchableOpacity>
+                <Pressable onPress={() => setServiceSearch("")}>
+                  <Ionicons
+                    name="close-circle"
+                    size={18}
+                    color={colors.brand.muted}
+                  />
+                </Pressable>
               ) : null}
             </View>
           </View>
 
-          {/* 3-Column Service Grid + Centered "More" Card */}
+          {/* 2-Column Glossy Service Cards */}
           <ScrollView
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={styles.serviceGridScroll}
+            contentContainerStyle={styles.twoColScroll}
           >
             <View className="flex-row flex-wrap justify-between">
-              {gridServices.map((item) => {
+              {filteredServices.map((item) => {
                 const isSelected = selectedServices.includes(item.id);
+                const cleanTitle = item.title.replace("\n", " ");
+
                 return (
-                  <TouchableOpacity
+                  <Pressable
                     key={item.id}
-                    activeOpacity={0.8}
                     onPress={() => toggleService(item.id)}
-                    style={[styles.serviceCard, styles.serviceCardShadow]}
-                    className={`mb-3 p-2.5 rounded-2xl items-center justify-center border relative ${
+                    style={[
+                      styles.servicePillCard,
                       isSelected
-                        ? "bg-[#EAF7FF] border-[#00A8E8]"
-                        : "bg-white border-[#D8EEFC]"
-                    }`}
+                        ? styles.servicePillSelected
+                        : styles.servicePillIdle,
+                    ]}
                   >
-                    {isSelected ? (
-                      <View className="absolute top-2 right-2">
-                        <Ionicons name="checkmark-circle" size={16} color="#00A8E8" />
-                      </View>
-                    ) : null}
-                    <View className="w-12 h-12 rounded-full bg-[#E6F7FF] items-center justify-center mb-2">
-                      {renderServiceIcon(item)}
-                    </View>
-                    <Text
-                      className="w-full text-[11.5px] text-[#003B73] text-center"
-                      style={{ fontFamily: "Poppins-SemiBold", lineHeight: 16 }}
+                    <LinearGradient
+                      colors={
+                        isSelected
+                          ? [...gradients.glossyBlue]
+                          : ["#EDF5FF", "#DCEBFF"]
+                      }
+                      style={styles.serviceOrbIcon}
                     >
-                      {item.title}
+                      {renderServiceIcon(item, isSelected)}
+                    </LinearGradient>
+
+                    <Text style={styles.servicePillTitle} numberOfLines={1}>
+                      {cleanTitle}
                     </Text>
-                  </TouchableOpacity>
+                  </Pressable>
                 );
               })}
             </View>
-
-            {moreItem ? (
-              <View className="items-center mt-0.5 mb-2">
-                <TouchableOpacity
-                  activeOpacity={0.8}
-                  onPress={() => toggleService(moreItem.id)}
-                  style={[styles.serviceCard, styles.serviceCardShadow]}
-                  className={`p-2.5 rounded-2xl items-center justify-center border relative ${
-                    selectedServices.includes(moreItem.id)
-                      ? "bg-[#EAF7FF] border-[#00A8E8]"
-                      : "bg-white border-[#D8EEFC]"
-                  }`}
-                >
-                  {selectedServices.includes(moreItem.id) ? (
-                    <View className="absolute top-2 right-2">
-                      <Ionicons name="checkmark-circle" size={16} color="#00A8E8" />
-                    </View>
-                  ) : null}
-                  <View className="w-12 h-12 rounded-full bg-[#E6F7FF] items-center justify-center mb-2">
-                    {renderServiceIcon(moreItem)}
-                  </View>
-                  <Text
-                    className="w-full text-[11.5px] text-[#003B73] text-center"
-                    style={{ fontFamily: "Poppins-SemiBold" }}
-                  >
-                    {moreItem.title}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            ) : null}
           </ScrollView>
 
-          {/* Bottom Continue CTA */}
-          <View className="pt-2">
-            <Button
-              title="Continue"
+          <View className="pt-3">
+            <GlossyButton
+              title={`Continue (${Math.max(1, selectedServices.length)})`}
+              variant="blue"
+              rightIcon="chevron-forward"
               onPress={handleCustomerServiceContinue}
-              className="mb-2"
             />
           </View>
         </View>
@@ -404,110 +327,73 @@ export default function OnboardingScreen() {
   }
 
   // ==========================================================
-  // CUSTOMER MULTI-SLIDE AUTO-PLAYING WELCOME (Matches skilled4-onboarding-01.png)
+  // STEPS 1–3: INSTAGRAM-STYLE PROGRESS + BIG BOLD TRANSPARENT HERO
   // ==========================================================
+  const activeSlide = CUSTOMER_SLIDES[stepIndex] ?? CUSTOMER_SLIDES[0];
+
   return (
     <SafeAreaView style={styles.safeArea}>
-      <View className="flex-row items-center justify-between px-6 pt-2">
-        <TouchableOpacity
-          onPress={() => setRole("artisan")}
-          className="px-3.5 py-1.5 rounded-full bg-[#F8FBFF] border border-[#D6ECFA] flex-row items-center"
-        >
-          <Ionicons name="construct-outline" size={13} color="#00A8E8" />
-          <Text
-            className="text-[12px] text-[#003B73] ml-1.5 pr-1"
-            style={{ fontFamily: "Poppins-Medium" }}
-          >
-            Join{"\u00A0"}as{"\u00A0"}Artisan
-          </Text>
-        </TouchableOpacity>
+      <GlossyBackdrop variant="onboarding" />
 
-        <View className="flex-row items-center">
-          <TouchableOpacity
-            onPress={() => setIsAutoPlayPaused((prev) => !prev)}
-            className="w-8 h-8 rounded-full bg-[#F8FBFF] border border-[#D6ECFA] items-center justify-center mr-2.5"
-          >
-            <Ionicons
-              name={isAutoPlayPaused ? "play" : "pause"}
-              size={13}
-              color="#003B73"
-            />
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={() => setShowChooseService(true)}
-            className="px-2 py-1"
-          >
-            <Text
-              className="text-[13px] text-[#5B7C99] px-1"
-              style={{ fontFamily: "Poppins-SemiBold" }}
-            >
-              Skip
-            </Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-
-      <Swiper
-        ref={swiperRef}
-        loop={false}
-        onIndexChanged={(idx) => setActiveIndex(idx)}
-        showsPagination={false}
-        scrollEventThrottle={16}
-      >
-        {CUSTOMER_SLIDES.map((slide, idx) => (
-          <OnboardingSlide
-            key={slide.id}
-            heading={slide.heading}
-            description={slide.description}
-            imageSource={slide.imageSource}
-            isActive={activeIndex === idx}
+      <View style={styles.screenPad}>
+        {/* Instagram-Style Top Progress Indicator Lines */}
+        <View>
+          <StoryProgressBar
+            totalSteps={4}
+            currentStep={stepIndex}
+            autoAdvanceMs={4800}
+            onAutoAdvance={() => goToStep(stepIndex + 1)}
+            onSelectStep={goToStep}
           />
-        ))}
-      </Swiper>
 
-      <View className="px-6 pb-6 pt-1">
-        <Button
-          title={
-            activeIndex === 0
-              ? "Get Started"
-              : activeIndex === 1
-                ? "Next"
-                : "Choose a Service"
-          }
-          onPress={handleCustomerSlideNext}
-          className="mb-4"
-        />
+          <View style={styles.topControlsRow}>
+            <Pressable onPress={handleBack} style={styles.backCircle}>
+              <Ionicons
+                name="chevron-back"
+                size={20}
+                color={colors.brand.ink}
+              />
+            </Pressable>
 
-        <View className="flex-row items-center justify-center">
-          {[0, 1, 2, 3].map((dotIdx) => {
-            const isActive = activeIndex === dotIdx;
-            return (
-              <TouchableOpacity
-                key={dotIdx}
-                activeOpacity={0.8}
-                onPress={() => {
-                  if (dotIdx === 3) {
-                    setShowChooseService(true);
-                  } else {
-                    jumpToSlide(dotIdx);
-                  }
-                }}
-                className={`h-2.5 rounded-full mx-1.5 overflow-hidden ${
-                  isActive ? "w-8 bg-[#CBE8FA]" : "w-2.5 bg-[#C7E6FA]"
-                }`}
-              >
-                {isActive ? (
-                  <Animated.View
-                    style={[
-                      styles.activeDotProgress,
-                      { width: progressFillWidth },
-                    ]}
-                  />
-                ) : null}
-              </TouchableOpacity>
-            );
-          })}
+            <Pressable
+              onPress={() => {
+                triggerLightHaptic();
+                goToStep(3);
+              }}
+              style={styles.skipPill}
+            >
+              <Text style={styles.skipPillText}>Skip</Text>
+            </Pressable>
+          </View>
+        </View>
+
+        {/* Big & Bold Transparent Hero Stage */}
+        <Animated.View
+          key={activeSlide.id}
+          entering={FadeIn.duration(260)}
+          style={styles.heroStage}
+        >
+          {stepIndex === 2 ? (
+            <CelebrationBurst triggerKey={celebrateTick} />
+          ) : null}
+          <Image
+            source={activeSlide.image}
+            style={styles.bigHeroImage}
+            resizeMode="contain"
+          />
+        </Animated.View>
+
+        {/* Minimal Punchy Copy + Glossy Blue CTA */}
+        <View>
+          <Text style={styles.slideTitle}>{activeSlide.title}</Text>
+          <Text style={styles.slideSubtitle}>{activeSlide.subtitle}</Text>
+
+          <GlossyButton
+            title={activeSlide.cta}
+            variant="blue"
+            rightIcon="chevron-forward"
+            onPress={() => goToStep(stepIndex + 1)}
+          />
         </View>
       </View>
     </SafeAreaView>
@@ -517,45 +403,127 @@ export default function OnboardingScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: "#DCEBFF",
   },
-  bgOverlay: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    width: "100%",
-    height: "100%",
-    opacity: 0.72,
+  screenPad: {
+    flex: 1,
+    paddingHorizontal: 22,
+    paddingTop: 8,
+    paddingBottom: 20,
+    justifyContent: "space-between",
   },
-  smallLogoIcon: {
-    width: 34,
-    height: 34,
+  topControlsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 14,
   },
-  activeDotProgress: {
-    height: "100%",
+  backCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "rgba(255,255,255,0.92)",
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorder,
+    alignItems: "center",
+    justifyContent: "center",
+    ...shadows.card,
+  },
+  skipPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
     borderRadius: 999,
-    backgroundColor: "#0099DF",
+    backgroundColor: "rgba(255,255,255,0.88)",
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorder,
   },
-  serviceGridScroll: {
-    paddingVertical: 4,
+  skipPillText: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 12.5,
+    color: colors.brand.royal,
   },
-  serviceCard: {
-    width: "31%",
-    minHeight: 108,
+  heroStage: {
+    flex: 1,
+    width: "100%",
+    alignItems: "center",
+    justifyContent: "center",
+    position: "relative",
+    marginVertical: 6,
   },
-  serviceCardShadow: {
-    ...Platform.select({
-      ios: {
-        shadowColor: "#003B73",
-        shadowOffset: { width: 0, height: 3 },
-        shadowOpacity: 0.05,
-        shadowRadius: 6,
-      },
-      android: {
-        elevation: 2,
-      },
-    }),
+  bigHeroImage: {
+    width: width * 0.96,
+    height: Math.min(height * 0.54, 460),
+  },
+  slideTitle: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 29,
+    lineHeight: 36,
+    color: colors.brand.ink,
+    textAlign: "center",
+    marginBottom: 4,
+  },
+  slideSubtitle: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 14.5,
+    lineHeight: 21,
+    color: colors.brand.slate,
+    textAlign: "center",
+    marginBottom: 22,
+  },
+  // Step 4 Service Picker
+  chooseTitleInline: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 20,
+    color: colors.brand.ink,
+  },
+  searchPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "rgba(255,255,255,0.94)",
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorder,
+    paddingHorizontal: 16,
+    height: 48,
+    marginTop: 14,
+    marginBottom: 14,
+    ...shadows.card,
+  },
+  twoColScroll: {
+    paddingBottom: 8,
+  },
+  servicePillCard: {
+    width: "48.2%",
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: 20,
+    borderCurve: "continuous",
+    padding: 13,
+    marginBottom: 11,
+    ...shadows.card,
+  },
+  servicePillSelected: {
+    backgroundColor: "#FFFFFF",
+    borderWidth: 2,
+    borderColor: colors.brand.royal,
+  },
+  servicePillIdle: {
+    backgroundColor: "rgba(255,255,255,0.92)",
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorder,
+  },
+  serviceOrbIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 10,
+  },
+  servicePillTitle: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 13.5,
+    color: colors.brand.ink,
+    flex: 1,
   },
 });

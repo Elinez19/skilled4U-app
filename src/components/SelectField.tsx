@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
-import { Text, TouchableOpacity, View, ViewStyle } from "react-native";
+import { StyleSheet, Text, TouchableOpacity, View, ViewStyle } from "react-native";
+import { colors, shadows } from "../constants/theme";
 
 interface SelectFieldProps {
   label?: string;
@@ -30,10 +31,10 @@ export function SelectField({
   return (
     <View className={`w-full mb-4 ${className || ""}`} style={style}>
       {label ? (
-        <Text className="text-[14px] text-[#003B73] mb-1.5" style={{ fontFamily: "Poppins-SemiBold" }}>
+        <Text className="text-[13.5px] text-[#071A38] mb-1.5" style={{ fontFamily: "Poppins-SemiBold" }}>
           {label}
           {labelSuffix ? (
-            <Text className="text-[#5B7C99]" style={{ fontFamily: "Poppins-Regular" }}>
+            <Text className="text-[#567299]" style={{ fontFamily: "Poppins-Regular" }}>
               {" "}
               {labelSuffix}
             </Text>
@@ -42,41 +43,48 @@ export function SelectField({
       ) : null}
 
       <TouchableOpacity
-        activeOpacity={0.75}
+        activeOpacity={0.8}
         onPress={() => {
           setIsFocused(true);
           onPress();
           setTimeout(() => setIsFocused(false), 200);
         }}
-        className={`flex-row items-center border rounded-2xl bg-white px-4 h-14 ${
+        style={styles.shell}
+        className={`flex-row items-center border rounded-2xl bg-white/95 px-4 h-14 ${
           error
             ? "border-error"
             : isFocused
-              ? "border-[#00A8E8] bg-[#F8FDFF]"
-              : "border-[#D0E8F8]"
+              ? "border-[#1664F6] bg-[#EDF5FF]"
+              : "border-[#D8E8FF]"
         }`}
       >
         {leftIcon ? (
           <Ionicons
             name={leftIcon}
             size={20}
-            color="#6889A8"
+            color={colors.brand.slate}
             style={{ marginRight: 10 }}
           />
         ) : null}
 
         <Text
-          className={`flex-1 text-[15px] ${value ? "text-[#003B73]" : "text-[#7A9BB8]"}`}
+          className={`flex-1 text-[15px] ${value ? "text-[#071A38]" : "text-[#89A3C4]"}`}
           style={{ fontFamily: "Poppins-Regular" }}
           numberOfLines={1}
         >
           {value || placeholder}
         </Text>
 
-        <Ionicons name="chevron-down" size={20} color="#3B6998" />
+        <Ionicons name="chevron-down" size={19} color={colors.brand.royal} />
       </TouchableOpacity>
 
       {error ? <Text className="text-error body-sm mt-1">{error}</Text> : null}
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  shell: {
+    ...shadows.card,
+  },
+});

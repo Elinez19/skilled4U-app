@@ -101,7 +101,7 @@ export function LocationAutocomplete({
       <View
         className={`flex-row items-center border rounded-2xl bg-white px-4 h-14 ${
           error
-            ? "border-error bg-red-50/20"
+            ? "border-[#083AA8] bg-[#EDF5FF]"
             : isFocused
               ? "border-primary bg-[#F8FDFF]"
               : "border-[#D0E8F8]"

@@ -217,8 +217,8 @@ export function LiveTrackingModal({
           className="items-center py-2"
         >
           <Text
-            className="text-[12.5px] text-[#EF4444]"
-            style={{ fontFamily: "Poppins-Medium" }}
+            className="text-[12.5px] text-[#083AA8]"
+            style={{ fontFamily: "Poppins-SemiBold" }}
           >
             Cancel this booking
           </Text>

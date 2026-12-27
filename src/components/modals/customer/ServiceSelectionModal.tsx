@@ -8,6 +8,7 @@ import {
 } from "react-native";
 import { Category } from "../../../data/categories";
 import { BaseBottomSheet } from "../common/BaseBottomSheet";
+import { GlossyButton } from "../../motion/GlossyButton";
 
 interface ServiceSelectionModalProps {
   visible: boolean;
@@ -149,20 +150,17 @@ export function ServiceSelectionModal({
       />
 
       {/* Primary CTA */}
-      <TouchableOpacity
-        activeOpacity={0.85}
-        onPress={handleProceed}
-        className="w-full bg-[#00A8E8] py-3.5 rounded-full items-center shadow-sm"
-      >
-        <Text
-          className="text-[14.5px] text-white"
-          style={{ fontFamily: "Poppins-SemiBold" }}
-        >
-          {selectedServices.length > 0
+      <GlossyButton
+        title={
+          selectedServices.length > 0
             ? `Find Artisans (${selectedServices.length} selected)`
-            : "Find Nearby Artisans"}
-        </Text>
-      </TouchableOpacity>
+            : "Find Nearby Artisans"
+        }
+        variant="blue"
+        size="md"
+        rightIcon="chevron-forward"
+        onPress={handleProceed}
+      />
     </BaseBottomSheet>
   );
 }

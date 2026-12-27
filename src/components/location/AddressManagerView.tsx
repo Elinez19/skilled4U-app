@@ -915,7 +915,7 @@ export function AddressManagerView({
                       onPress={() => handleDeleteAddress(item.id)}
                       className="p-1.5"
                     >
-                      <Feather name="trash-2" size={18} color="#EF4444" />
+                      <Feather name="trash-2" size={18} color="#083AA8" />
                     </TouchableOpacity>
                   </View>
                 </TouchableOpacity>

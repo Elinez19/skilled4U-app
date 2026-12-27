@@ -8,6 +8,7 @@ import {
 } from "react-native";
 import Toast from "react-native-toast-message";
 import { BaseBottomSheet } from "../common/BaseBottomSheet";
+import { GlossyButton } from "../../motion/GlossyButton";
 
 interface JobCompletionModalProps {
   visible: boolean;
@@ -59,8 +60,8 @@ export function JobCompletionModal({
       maxHeight="80%"
     >
       <View className="items-center my-3">
-        <View className="w-16 h-16 rounded-full bg-[#E8F8F0] items-center justify-center mb-2 border-2 border-[#10B981]">
-          <Ionicons name="shield-checkmark" size={32} color="#10B981" />
+        <View className="w-16 h-16 rounded-full bg-[#EDF5FF] items-center justify-center mb-2 border-2 border-[#1664F6]">
+          <Ionicons name="shield-checkmark" size={32} color="#1664F6" />
         </View>
         <Text
           className="text-[16px] text-[#003B73] text-center"
@@ -131,18 +132,12 @@ export function JobCompletionModal({
       </View>
 
       {/* Submit Button */}
-      <TouchableOpacity
-        activeOpacity={0.85}
+      <GlossyButton
+        title="Verify & Release Payment"
+        variant="blue"
+        size="md"
         onPress={handleVerify}
-        className="w-full bg-[#10B981] py-3.5 rounded-full items-center shadow-sm"
-      >
-        <Text
-          className="text-[14.5px] text-white"
-          style={{ fontFamily: "Poppins-SemiBold" }}
-        >
-          Verify & Release Payment
-        </Text>
-      </TouchableOpacity>
+      />
     </BaseBottomSheet>
   );
 }

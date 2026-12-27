@@ -1,14 +1,10 @@
 import { Ionicons } from "@expo/vector-icons";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { useState } from "react";
-import {
-  ActivityIndicator,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
-import Toast from "react-native-toast-message";
+import { Image, StyleSheet, Text, View } from "react-native";
+import { colors } from "../../../constants/theme";
+import { useMarketplace } from "../../../context/MarketplaceContext";
+import { GlossyButton } from "../../motion/GlossyButton";
+import { GlossySelectDropdown } from "../../motion/GlossyDropdownAction";
 import { BaseBottomSheet } from "../common/BaseBottomSheet";
 import { BookingScheduleData } from "./ScheduleBookingModal";
 
@@ -16,10 +12,15 @@ interface BookingSummaryModalProps {
   visible: boolean;
   data: BookingScheduleData | null;
   onClose: () => void;
-  onBookingConfirmed: (createdBookingId: string) => void;
+  onBookingConfirmed: () => void;
 }
 
-type PaymentMethodType = "wallet" | "card" | "cash";
+const PROMO_DISCOUNTS: Record<string, number> = {
+  NONE: 0,
+  FIRSTFIX20: 2500,
+  WEEKEND10: 1500,
+  LOYALTY5K: 5000,
+};
 
 export function BookingSummaryModal({
   visible,
@@ -27,78 +28,68 @@ export function BookingSummaryModal({
   onClose,
   onBookingConfirmed,
 }: BookingSummaryModalProps) {
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethodType>("wallet");
-  const [promoCode, setPromoCode] = useState("");
-  const [promoDiscount, setPromoDiscount] = useState(0);
-  const [isApplyingPromo, setIsApplyingPromo] = useState(false);
+  const {
+    isAuthenticated,
+    customerBalance,
+    createBookingAsync,
+    payBookingEscrow,
+  } = useMarketplace();
+  const [paymentMethod, setPaymentMethod] = useState("card");
+  const [promoCode, setPromoCode] = useState("FIRSTFIX20");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   if (!data) return null;
 
-  const basePriceNum = 15000;
-  const diagnosticFee = 2000;
+  const basePriceNum =
+    parseInt(data.artisan.hourlyRate.replace(/[^0-9]/g, ""), 10) || 15000;
+  const diagnosticFee = 1500;
   const platformFee = 500;
-  const totalAmount = Math.max(0, basePriceNum + diagnosticFee + platformFee - promoDiscount);
-
-  const handleApplyPromo = () => {
-    if (!promoCode.trim()) return;
-    setIsApplyingPromo(true);
-    setTimeout(() => {
-      setIsApplyingPromo(false);
-      if (promoCode.trim().toUpperCase() === "SKILLED20") {
-        setPromoDiscount(3000);
-        Toast.show({
-          type: "success",
-          text1: "Promo Applied!",
-          text2: "₦3,000 discount applied to this order.",
-        });
-      } else {
-        Toast.show({
-          type: "error",
-          text1: "Invalid Code",
-          text2: "Try using promo code 'SKILLED20'.",
-        });
-      }
-    }, 600);
-  };
+  const promoDiscount = PROMO_DISCOUNTS[promoCode] ?? 0;
+  const totalAmount = Math.max(
+    5000,
+    basePriceNum + diagnosticFee + platformFee - promoDiscount
+  );
 
   const handleConfirm = async () => {
+    if (isSubmitting) return;
     setIsSubmitting(true);
+    setSubmitError(null);
+
     try {
-      const newBooking = {
-        id: `bk-${Date.now()}`,
+      const created = await createBookingAsync({
+        artisanId: data.artisan.id,
+        categoryId: data.artisan.categoryId || null,
         service: data.artisan.trade,
         artisanName: data.artisan.name,
         artisanTrade: data.artisan.trade,
-        dateTime: `${data.selectedDate} • ${data.selectedTime}`,
-        price: `₦${totalAmount.toLocaleString()}`,
+        dateTime: `${data.dateLabel} • ${data.timeSlot}`,
+        scheduledDate: new Date().toISOString().split("T")[0],
+        scheduledTime: data.timeSlot,
+        priceNumeric: totalAmount,
         address: data.address,
         notes: data.notes,
-        status: "On the Way",
         paymentMethod,
-        avatar: data.artisan.avatarSource,
-        tab: "Upcoming",
-      };
-
-      const existingRaw = await AsyncStorage.getItem("skilled4u_bookings");
-      const existing = existingRaw ? JSON.parse(existingRaw) : [];
-      const updated = [newBooking, ...existing];
-      await AsyncStorage.setItem("skilled4u_bookings", JSON.stringify(updated));
-
-      Toast.show({
-        type: "success",
-        text1: "Booking Confirmed! 🎉",
-        text2: `${data.artisan.name} has been notified and is preparing.`,
       });
 
-      onBookingConfirmed(newBooking.id);
-      onClose();
-    } catch {
-      Toast.show({
-        type: "error",
-        text1: "Booking Failed",
-        text2: "Could not save your booking. Please try again.",
-      });
+      if (
+        isAuthenticated &&
+        created.isLiveApi &&
+        (paymentMethod === "card" || paymentMethod === "bank_transfer")
+      ) {
+        await payBookingEscrow(
+          created.id,
+          paymentMethod === "bank_transfer" ? "bank_transfer" : "card"
+        );
+      }
+
+      onBookingConfirmed();
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error
+          ? err.message
+          : "Could not confirm booking. Please try again."
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -108,320 +99,243 @@ export function BookingSummaryModal({
     <BaseBottomSheet
       visible={visible}
       onClose={onClose}
-      title="Order Summary"
-      subtitle="Review details and payment"
+      title="Booking Summary"
+      subtitle="Review schedule, payment & escrow protection"
       scrollable
       maxHeight="90%"
     >
-      {/* Appointment Detail Box */}
-      <View className="bg-[#F4FAFF] border border-[#DCEFFB] p-4 rounded-2xl mb-4">
-        <View className="flex-row items-center justify-between mb-2 pb-2 border-b border-[#E6F3FC]">
-          <Text
-            className="text-[13px] text-[#5B7C99]"
-            style={{ fontFamily: "Poppins-Medium" }}
-          >
-            Artisan & Service
+      {/* Artisan Summary Banner */}
+      <View style={styles.artisanBanner}>
+        <Image
+          source={data.artisan.avatarSource}
+          style={styles.artisanAvatar}
+          resizeMode="cover"
+        />
+        <View className="flex-1 ml-3">
+          <Text style={styles.artisanName}>{data.artisan.name}</Text>
+          <Text style={styles.artisanMeta}>
+            {data.artisan.trade} • {data.dateLabel} • {data.timeSlot}
           </Text>
-          <Text
-            className="text-[13.5px] text-[#003B73]"
-            style={{ fontFamily: "Poppins-Bold" }}
-          >
-            {data.artisan.name} ({data.artisan.trade})
-          </Text>
-        </View>
-
-        <View className="flex-row items-center justify-between mb-2 pb-2 border-b border-[#E6F3FC]">
-          <Text
-            className="text-[13px] text-[#5B7C99]"
-            style={{ fontFamily: "Poppins-Medium" }}
-          >
-            Scheduled Date
-          </Text>
-          <Text
-            className="text-[13px] text-[#003B73]"
-            style={{ fontFamily: "Poppins-SemiBold" }}
-          >
-            {data.selectedDate} • {data.selectedTime}
-          </Text>
-        </View>
-
-        <View className="flex-row items-center justify-between">
-          <Text
-            className="text-[13px] text-[#5B7C99]"
-            style={{ fontFamily: "Poppins-Medium" }}
-          >
-            Location
-          </Text>
-          <Text
-            className="text-[12.5px] text-[#003B73] max-w-[60%]"
-            style={{ fontFamily: "Poppins-Regular" }}
-            numberOfLines={1}
-          >
+          <Text style={styles.addressLine} numberOfLines={1}>
             {data.address}
           </Text>
         </View>
       </View>
 
-      {/* Promo Code Input */}
-      <Text
-        className="text-[13px] text-[#003B73] mb-1.5"
-        style={{ fontFamily: "Poppins-SemiBold" }}
-      >
-        Promo Code
-      </Text>
-      <View className="flex-row items-center mb-4">
-        <TextInput
-          value={promoCode}
-          onChangeText={setPromoCode}
-          placeholder="Enter promo code (e.g. SKILLED20)"
-          placeholderTextColor="#8AA8C4"
-          autoCapitalize="characters"
-          className="flex-1 bg-[#F8FCFF] border border-[#D6ECFA] rounded-xl px-3.5 py-2.5 text-[13px] text-[#003B73] mr-2"
-          style={{ fontFamily: "Poppins-Regular" }}
-        />
-        <TouchableOpacity
-          onPress={handleApplyPromo}
-          className="bg-primary-50 border border-[#B8E2F8] px-4 py-2.5 rounded-xl items-center justify-center"
+      {/* Dropdown 1: Payment Method */}
+      <GlossySelectDropdown
+        label="Payment Method"
+        selectedId={paymentMethod}
+        onSelect={setPaymentMethod}
+        options={[
+          {
+            id: "card",
+            label: "Bachs.io Escrow (Card)",
+            subtitle: "Instant card checkout with escrow protection",
+            icon: "card-outline",
+          },
+          {
+            id: "bank_transfer",
+            label: "Bachs.io Escrow (Bank Transfer)",
+            subtitle: "Pay via instant Nigerian bank transfer",
+            icon: "business-outline",
+          },
+          {
+            id: "wallet",
+            label: "Skilled4U Wallet (Escrow)",
+            subtitle: `Escrow balance: ₦${customerBalance.toLocaleString()}`,
+            icon: "wallet-outline",
+          },
+        ]}
+      />
+
+      {/* Dropdown 2: Promo Code / Credits */}
+      <GlossySelectDropdown
+        label="Promo & Loyalty Credit"
+        selectedId={promoCode}
+        onSelect={setPromoCode}
+        options={[
+          {
+            id: "FIRSTFIX20",
+            label: "FIRSTFIX20 (-₦2,500)",
+            subtitle: "Weekend repair savings applied",
+            icon: "sparkles-outline",
+          },
+          {
+            id: "LOYALTY5K",
+            label: "LOYALTY5K (-₦5,000)",
+            subtitle: "Skilled4U loyalty credit",
+            icon: "ribbon-outline",
+          },
+          {
+            id: "WEEKEND10",
+            label: "WEEKEND10 (-₦1,500)",
+            subtitle: "Priority dispatch discount",
+            icon: "flash-outline",
+          },
+          {
+            id: "NONE",
+            label: "No Promo Code",
+            subtitle: "Standard escrow pricing",
+            icon: "remove-circle-outline",
+          },
+        ]}
+      />
+
+      {/* Transparent Blue & White Price Breakdown */}
+      <View style={styles.breakdownCard}>
+        <View style={styles.rowBetween}>
+          <Text style={styles.rowMuted}>Estimated Labor</Text>
+          <Text style={styles.rowVal}>₦{basePriceNum.toLocaleString()}</Text>
+        </View>
+        <View style={styles.rowBetween}>
+          <Text style={styles.rowMuted}>Call-Out & Inspection</Text>
+          <Text style={styles.rowVal}>₦{diagnosticFee.toLocaleString()}</Text>
+        </View>
+        <View style={styles.rowBetween}>
+          <Text style={styles.rowMuted}>Escrow Protection Fee</Text>
+          <Text style={styles.rowVal}>₦{platformFee.toLocaleString()}</Text>
+        </View>
+        {promoDiscount > 0 ? (
+          <View style={styles.rowBetween}>
+            <Text style={styles.rowBlue}>Promo Savings ({promoCode})</Text>
+            <Text style={styles.rowBlueBold}>
+              -₦{promoDiscount.toLocaleString()}
+            </Text>
+          </View>
+        ) : null}
+
+        <View style={styles.divider} />
+
+        <View style={styles.rowBetween}>
+          <View className="flex-row items-center">
+            <Ionicons
+              name="shield-checkmark"
+              size={16}
+              color={colors.brand.royal}
+            />
+            <Text style={styles.totalLabel}>Total Escrow</Text>
+          </View>
+          <Text style={styles.totalValue}>₦{totalAmount.toLocaleString()}</Text>
+        </View>
+      </View>
+
+      {submitError ? (
+        <View
+          style={{
+            backgroundColor: "#FFF2F2",
+            borderColor: "#FECACA",
+            borderWidth: 1,
+            borderRadius: 14,
+            padding: 12,
+            marginBottom: 12,
+          }}
         >
-          {isApplyingPromo ? (
-            <ActivityIndicator size="small" color="#00A8E8" />
-          ) : (
-            <Text
-              className="text-[12.5px] text-[#00A8E8]"
-              style={{ fontFamily: "Poppins-SemiBold" }}
-            >
-              Apply
-            </Text>
-          )}
-        </TouchableOpacity>
-      </View>
-
-      {/* Payment Method Selector */}
-      <Text
-        className="text-[13px] text-[#003B73] mb-2"
-        style={{ fontFamily: "Poppins-SemiBold" }}
-      >
-        Payment Method
-      </Text>
-
-      <TouchableOpacity
-        activeOpacity={0.8}
-        onPress={() => setPaymentMethod("wallet")}
-        className={`flex-row items-center justify-between p-3 rounded-2xl mb-2 border ${
-          paymentMethod === "wallet"
-            ? "bg-[#EBF7FF] border-primary"
-            : "bg-white border-[#E2EEF8]"
-        }`}
-      >
-        <View className="flex-row items-center">
-          <View className="w-8 h-8 rounded-full bg-primary/10 items-center justify-center mr-3">
-            <Ionicons name="wallet-outline" size={17} color="#00A8E8" />
-          </View>
-          <View>
-            <Text
-              className="text-[13px] text-[#003B73]"
-              style={{ fontFamily: "Poppins-SemiBold" }}
-            >
-              Skilled4U Wallet
-            </Text>
-            <Text
-              className="text-[11.5px] text-[#10B981]"
-              style={{ fontFamily: "Poppins-Medium" }}
-            >
-              Balance: ₦45,000
-            </Text>
-          </View>
-        </View>
-        <Ionicons
-          name={
-            paymentMethod === "wallet"
-              ? "radio-button-on"
-              : "radio-button-off"
-          }
-          size={20}
-          color="#00A8E8"
-        />
-      </TouchableOpacity>
-
-      <TouchableOpacity
-        activeOpacity={0.8}
-        onPress={() => setPaymentMethod("card")}
-        className={`flex-row items-center justify-between p-3 rounded-2xl mb-2 border ${
-          paymentMethod === "card"
-            ? "bg-[#EBF7FF] border-primary"
-            : "bg-white border-[#E2EEF8]"
-        }`}
-      >
-        <View className="flex-row items-center">
-          <View className="w-8 h-8 rounded-full bg-primary/10 items-center justify-center mr-3">
-            <Ionicons name="card-outline" size={17} color="#00A8E8" />
-          </View>
-          <View>
-            <Text
-              className="text-[13px] text-[#003B73]"
-              style={{ fontFamily: "Poppins-SemiBold" }}
-            >
-              Debit Card
-            </Text>
-            <Text
-              className="text-[11.5px] text-[#5B7C99]"
-              style={{ fontFamily: "Poppins-Regular" }}
-            >
-              Mastercard ending in •••• 4022
-            </Text>
-          </View>
-        </View>
-        <Ionicons
-          name={
-            paymentMethod === "card"
-              ? "radio-button-on"
-              : "radio-button-off"
-          }
-          size={20}
-          color="#00A8E8"
-        />
-      </TouchableOpacity>
-
-      <TouchableOpacity
-        activeOpacity={0.8}
-        onPress={() => setPaymentMethod("cash")}
-        className={`flex-row items-center justify-between p-3 rounded-2xl mb-4 border ${
-          paymentMethod === "cash"
-            ? "bg-[#EBF7FF] border-primary"
-            : "bg-white border-[#E2EEF8]"
-        }`}
-      >
-        <View className="flex-row items-center">
-          <View className="w-8 h-8 rounded-full bg-primary/10 items-center justify-center mr-3">
-            <Ionicons name="cash-outline" size={17} color="#00A8E8" />
-          </View>
-          <View>
-            <Text
-              className="text-[13px] text-[#003B73]"
-              style={{ fontFamily: "Poppins-SemiBold" }}
-            >
-              Cash Payment
-            </Text>
-            <Text
-              className="text-[11.5px] text-[#5B7C99]"
-              style={{ fontFamily: "Poppins-Regular" }}
-            >
-              Pay directly after service is inspected
-            </Text>
-          </View>
-        </View>
-        <Ionicons
-          name={
-            paymentMethod === "cash"
-              ? "radio-button-on"
-              : "radio-button-off"
-          }
-          size={20}
-          color="#00A8E8"
-        />
-      </TouchableOpacity>
-
-      {/* Price Breakdown */}
-      <View className="bg-[#FAFDFE] border border-[#E6F3FC] rounded-2xl p-3.5 mb-5">
-        <View className="flex-row justify-between mb-1.5">
           <Text
-            className="text-[12.5px] text-[#5B7C99]"
-            style={{ fontFamily: "Poppins-Regular" }}
+            style={{
+              fontFamily: "Poppins-Medium",
+              fontSize: 12.5,
+              color: "#B91C1C",
+            }}
           >
-            Estimated Service Labor
-          </Text>
-          <Text
-            className="text-[12.5px] text-[#003B73]"
-            style={{ fontFamily: "Poppins-Medium" }}
-          >
-            ₦{basePriceNum.toLocaleString()}
+            {submitError}
           </Text>
         </View>
+      ) : null}
 
-        <View className="flex-row justify-between mb-1.5">
-          <Text
-            className="text-[12.5px] text-[#5B7C99]"
-            style={{ fontFamily: "Poppins-Regular" }}
-          >
-            Inspection & Call-out Fee
-          </Text>
-          <Text
-            className="text-[12.5px] text-[#003B73]"
-            style={{ fontFamily: "Poppins-Medium" }}
-          >
-            ₦{diagnosticFee.toLocaleString()}
-          </Text>
-        </View>
-
-        <View className="flex-row justify-between mb-1.5">
-          <Text
-            className="text-[12.5px] text-[#5B7C99]"
-            style={{ fontFamily: "Poppins-Regular" }}
-          >
-            Platform Protection Fee
-          </Text>
-          <Text
-            className="text-[12.5px] text-[#003B73]"
-            style={{ fontFamily: "Poppins-Medium" }}
-          >
-            ₦{platformFee.toLocaleString()}
-          </Text>
-        </View>
-
-        {promoDiscount > 0 && (
-          <View className="flex-row justify-between mb-1.5">
-            <Text
-              className="text-[12.5px] text-[#10B981]"
-              style={{ fontFamily: "Poppins-Regular" }}
-            >
-              Promo Discount
-            </Text>
-            <Text
-              className="text-[12.5px] text-[#10B981]"
-              style={{ fontFamily: "Poppins-SemiBold" }}
-            >
-              - ₦{promoDiscount.toLocaleString()}
-            </Text>
-          </View>
-        )}
-
-        <View className="h-px bg-[#E2EEF8] my-2" />
-
-        <View className="flex-row justify-between items-center">
-          <Text
-            className="text-[14px] text-[#003B73]"
-            style={{ fontFamily: "Poppins-Bold" }}
-          >
-            Total Amount
-          </Text>
-          <Text
-            className="text-[17px] text-[#00A8E8]"
-            style={{ fontFamily: "Poppins-Bold" }}
-          >
-            ₦{totalAmount.toLocaleString()}
-          </Text>
-        </View>
-      </View>
-
-      {/* Confirm CTA */}
-      <TouchableOpacity
-        activeOpacity={0.85}
-        disabled={isSubmitting}
+      <GlossyButton
+        title="Confirm & Dispatch Artisan"
+        variant="blue"
+        size="md"
+        loading={isSubmitting}
+        rightIcon="arrow-forward"
         onPress={handleConfirm}
-        className="w-full bg-primary py-3.5 rounded-full items-center shadow-sm"
-      >
-        {isSubmitting ? (
-          <ActivityIndicator color="white" />
-        ) : (
-          <Text
-            className="text-[14.5px] text-white"
-            style={{ fontFamily: "Poppins-SemiBold" }}
-          >
-            Confirm & Pay Escrow
-          </Text>
-        )}
-      </TouchableOpacity>
+      />
     </BaseBottomSheet>
   );
 }
 
+const styles = StyleSheet.create({
+  artisanBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: colors.brand.iceTint,
+    borderRadius: 20,
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorder,
+    padding: 13,
+    marginBottom: 16,
+  },
+  artisanAvatar: {
+    width: 50,
+    height: 50,
+    borderRadius: 18,
+    borderWidth: 2,
+    borderColor: "#FFFFFF",
+  },
+  artisanName: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 15,
+    color: colors.brand.ink,
+  },
+  artisanMeta: {
+    fontFamily: "Poppins-Medium",
+    fontSize: 12,
+    color: colors.brand.royal,
+  },
+  addressLine: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 11.5,
+    color: colors.brand.slate,
+  },
+  breakdownCard: {
+    backgroundColor: "#F6FAFF",
+    borderRadius: 20,
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorder,
+    padding: 15,
+    marginBottom: 18,
+    gap: 7,
+  },
+  rowBetween: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  rowMuted: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 12.5,
+    color: colors.brand.slate,
+  },
+  rowVal: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 12.5,
+    color: colors.brand.ink,
+  },
+  rowBlue: {
+    fontFamily: "Poppins-Medium",
+    fontSize: 12.5,
+    color: colors.brand.royal,
+  },
+  rowBlueBold: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 12.5,
+    color: colors.brand.royal,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: colors.brand.iceBorder,
+    marginVertical: 4,
+  },
+  totalLabel: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 14,
+    color: colors.brand.ink,
+    marginLeft: 6,
+  },
+  totalValue: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 19,
+    color: colors.brand.royal,
+  },
+});

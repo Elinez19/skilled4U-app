@@ -9,6 +9,7 @@ import {
   View,
 } from "react-native";
 import { BaseBottomSheet } from "../common/BaseBottomSheet";
+import { GlossyButton } from "../../motion/GlossyButton";
 
 export interface ReviewSubmission {
   bookingId: string;
@@ -118,7 +119,7 @@ export function ServiceRatingModal({
             <Ionicons
               name={star <= rating ? "star" : "star-outline"}
               size={36}
-              color={star <= rating ? "#F59E0B" : "#CBD5E1"}
+              color={star <= rating ? "#1664F6" : "#B8D8FF"}
             />
           </TouchableOpacity>
         ))}
@@ -195,8 +196,8 @@ export function ServiceRatingModal({
               onPress={() => setSelectedTip(tip)}
               className={`flex-1 py-2.5 rounded-2xl items-center mr-2 border ${
                 isSelected
-                  ? "bg-[#003B73] border-[#003B73]"
-                  : "bg-[#F4FAFF] border-[#DCEFFB]"
+                  ? "bg-[#1664F6] border-[#1664F6]"
+                  : "bg-[#EDF5FF] border-[#D8E8FF]"
               }`}
             >
               <Text
@@ -213,18 +214,12 @@ export function ServiceRatingModal({
       </View>
 
       {/* Submit CTA */}
-      <TouchableOpacity
-        activeOpacity={0.85}
+      <GlossyButton
+        title="Submit Review & Release Escrow"
+        variant="blue"
+        size="md"
         onPress={handleSubmit}
-        className="w-full bg-[#00A8E8] py-3.5 rounded-full items-center shadow-sm"
-      >
-        <Text
-          className="text-[14.5px] text-white"
-          style={{ fontFamily: "Poppins-SemiBold" }}
-        >
-          Submit Review & Release Escrow
-        </Text>
-      </TouchableOpacity>
+      />
     </BaseBottomSheet>
   );
 }
