@@ -41,6 +41,11 @@ export interface GoogleAuthPayload {
   role: "client" | "artisan";
 }
 
+export type GoogleOAuthExchangeResponse =
+  | { status: "pending" }
+  | { status: "success"; token: string; role: string }
+  | { status: "error"; error: string; errorDescription?: string };
+
 export interface CustomerOnboardingPayload {
   name?: string;
   phone: string;
@@ -123,12 +128,26 @@ export const authApi = {
     portal: MobileRole;
     role: "client" | "artisan";
     callbackUrl: string;
+    mobileNonce?: string;
   }): string {
     const url = new URL(`${getApiBaseUrl()}/auth/google`);
     url.searchParams.set("portal", params.portal);
     url.searchParams.set("role", params.role);
     url.searchParams.set("callbackUrl", params.callbackUrl);
+    if (params.mobileNonce) {
+      url.searchParams.set("mobileNonce", params.mobileNonce);
+    }
     return url.toString();
+  },
+
+  async exchangeGoogleOAuthNonce(
+    nonce: string
+  ): Promise<GoogleOAuthExchangeResponse> {
+    return apiClient.post<GoogleOAuthExchangeResponse>(
+      "/auth/google/exchange",
+      { nonce },
+      { skipAuth: true }
+    );
   },
 
   async completeGoogleOAuthSession(token: string): Promise<AuthSessionResponse> {

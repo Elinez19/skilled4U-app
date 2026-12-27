@@ -5,6 +5,7 @@ import {
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
+import * as Crypto from "expo-crypto";
 import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
 import { Platform } from "react-native";
@@ -238,11 +239,17 @@ function isMatchingOAuthCallbackUrl(url: string, expectedCallbackUrl: string): b
   return url.includes("auth/callback");
 }
 
+async function createMobileOAuthNonce(): Promise<string> {
+  const bytes = await Crypto.getRandomBytesAsync(32);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 /**
  * Server-brokered PKCE Google OAuth via `GET /v1/auth/google` + `WebBrowser.openAuthSessionAsync`.
  * Works in Expo Go (`exp://`, `exps://`) and standalone/dev builds (`skilled4uapp://`).
- * Handles the Android `AppState` vs `Linking` race where `openAuthSessionAsync` can resolve
- * `{ type: "dismiss" }` milliseconds before the incoming deep-link URL event fires.
+ * Uses `createTask: false` on Android so Custom Tabs runs in the same task and auto-closes on
+ * deep-link return, plus a single-use `mobileNonce` exchange fallback (`POST /v1/auth/google/exchange`)
+ * so closing the browser tab after sign-in still completes authentication seamlessly.
  */
 export function useGoogleOAuth() {
   const queryClient = useQueryClient();
@@ -250,10 +257,12 @@ export function useGoogleOAuth() {
   return useMutation<GoogleOAuthResult, Error, { role: MobileRole }>({
     mutationFn: async ({ role }) => {
       const callbackUrl = Linking.createURL("auth/callback");
+      const mobileNonce = await createMobileOAuthNonce();
       const authUrl = authApi.buildGoogleOAuthUrl({
         portal: role,
         role: role === "artisan" ? "artisan" : "client",
         callbackUrl,
+        mobileNonce,
       });
 
       const previousToken =
@@ -277,7 +286,10 @@ export function useGoogleOAuth() {
       try {
         const result = await WebBrowser.openAuthSessionAsync(
           authUrl,
-          callbackUrl
+          callbackUrl,
+          Platform.OS === "android"
+            ? { createTask: false, showInRecents: false }
+            : undefined
         );
 
         if (result.type === "success" && result.url) {
@@ -289,7 +301,7 @@ export function useGoogleOAuth() {
           (result.type === "dismiss" || result.type === "cancel")
         ) {
           // On Android, AppState -> "active" often beats Linking's "url" event by ~50-300ms.
-          // Give the deep link a brief grace window before treating the session as cancelled.
+          // Give the deep link a brief grace window before falling back to nonce exchange.
           finalCallbackUrl = await new Promise<string | null>((resolve) => {
             if (capturedUrl) {
               resolve(capturedUrl);
@@ -298,7 +310,7 @@ export function useGoogleOAuth() {
             const timer = setTimeout(() => {
               resolvePendingUrl = null;
               resolve(capturedUrl);
-            }, 750);
+            }, 600);
             resolvePendingUrl = (url) => {
               clearTimeout(timer);
               resolve(url);
@@ -310,13 +322,41 @@ export function useGoogleOAuth() {
       }
 
       if (!finalCallbackUrl) {
-        // Check if `app/auth/callback.tsx` already completed sign-in during the Android transition
+        // 1. Check if `app/auth/callback.tsx` already completed sign-in during the Android transition
         const hydrated = queryClient.getQueryData<AuthSessionResponse | null>(
           queryKeys.auth.me()
         );
         if (hydrated?.user && hydrated.token && hydrated.token !== previousToken) {
           return { cancelled: false, session: hydrated };
         }
+
+        // 2. Fallback: claim the single-use server-side handoff created for this OAuth attempt.
+        // This guarantees sign-in succeeds even if an Android OEM browser blocked deep-link return
+        // and the user simply tapped ✕ to close the browser tab.
+        let exchanged: Awaited<ReturnType<typeof authApi.exchangeGoogleOAuthNonce>> | null =
+          null;
+        try {
+          exchanged = await authApi.exchangeGoogleOAuthNonce(mobileNonce);
+        } catch {
+          exchanged = null;
+        }
+
+        if (exchanged?.status === "success" && exchanged.token) {
+          const session = await finalizeGoogleOAuthToken(
+            exchanged.token,
+            queryClient
+          );
+          return { cancelled: false, session };
+        }
+        if (exchanged?.status === "error") {
+          if (exchanged.error === "google_cancelled") {
+            return { cancelled: true };
+          }
+          throw new Error(
+            formatGoogleOAuthError(exchanged.error, exchanged.errorDescription)
+          );
+        }
+
         return { cancelled: true };
       }
 
