@@ -23,6 +23,7 @@ import { LinearGradient as ExpoLinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useMemo, useState } from "react";
 import {
+  ActivityIndicator,
   Dimensions,
   Image,
   Pressable,
@@ -50,7 +51,10 @@ export default function ArtisanDetailScreen() {
     return pool.find((a) => a.id === id) ?? ARTISANS.find((a) => a.id === id) ?? pool[0];
   }, [artisans, id]);
 
-  const { data: liveReviews } = useArtisanReviews(artisan.id);
+  const {
+    data: liveReviews,
+    isLoading: isReviewsLoading,
+  } = useArtisanReviews(artisan.id);
 
   const gallery = useMemo(
     () => [
@@ -347,6 +351,84 @@ export default function ArtisanDetailScreen() {
               ))}
             </View>
           </View>
+
+          {/* ============================================================
+              6. VERIFIED CLIENT REVIEWS (Live GET /v1/reviews)
+             ============================================================ */}
+          <View className="flex-row items-center justify-between mt-6 mb-3">
+            <View className="flex-row items-center">
+              <Text style={styles.sectionHeading}>Verified Reviews</Text>
+              <View style={styles.reviewCountPill}>
+                <Text style={styles.reviewCountText}>
+                  {liveReviews?.length ?? artisan.reviews}
+                </Text>
+              </View>
+            </View>
+            <View className="flex-row items-center">
+              <Ionicons name="star" size={14} color={colors.brand.royal} />
+              <Text style={styles.ratingBold}> {artisan.rating}</Text>
+            </View>
+          </View>
+
+          {isReviewsLoading ? (
+            <View style={styles.reviewEmptyCard}>
+              <ActivityIndicator size="small" color={colors.brand.royal} />
+              <Text style={styles.reviewEmptySub}>Loading verified reviews...</Text>
+            </View>
+          ) : liveReviews && liveReviews.length > 0 ? (
+            <View style={{ gap: 10 }}>
+              {liveReviews.map((rev) => (
+                <View key={rev.id} style={styles.reviewCard}>
+                  <View className="flex-row items-center justify-between mb-1.5">
+                    <View className="flex-row items-center flex-1 mr-2">
+                      <View style={styles.reviewAvatarCircle}>
+                        <Text style={styles.reviewAvatarInitial}>
+                          {(rev.clientName || "C").charAt(0).toUpperCase()}
+                        </Text>
+                      </View>
+                      <View className="flex-1 ml-2.5">
+                        <View className="flex-row items-center">
+                          <Text style={styles.reviewerName} numberOfLines={1}>
+                            {rev.clientName}
+                          </Text>
+                          <Ionicons
+                            name="checkmark-circle"
+                            size={13}
+                            color={colors.brand.royal}
+                            style={{ marginLeft: 4 }}
+                          />
+                        </View>
+                        <Text style={styles.reviewMeta} numberOfLines={1}>
+                          {rev.serviceTitle} • {rev.createdAt}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <View style={styles.reviewStarBadge}>
+                      <Ionicons name="star" size={11} color="#FFFFFF" />
+                      <Text style={styles.reviewStarText}>
+                        {Number(rev.rating).toFixed(1)}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <Text style={styles.reviewComment}>{rev.comment}</Text>
+                </View>
+              ))}
+            </View>
+          ) : (
+            <View style={styles.reviewEmptyCard}>
+              <Ionicons
+                name="chatbox-ellipses-outline"
+                size={24}
+                color={colors.brand.royal}
+              />
+              <Text style={styles.reviewEmptyTitle}>No verified reviews yet</Text>
+              <Text style={styles.reviewEmptySub}>
+                Completed bookings reviewed by clients will appear here.
+              </Text>
+            </View>
+          )}
         </View>
       </ScrollView>
 
@@ -654,6 +736,94 @@ const styles = StyleSheet.create({
     fontFamily: "Poppins-SemiBold",
     fontSize: 11.5,
     color: colors.brand.royal,
+  },
+  reviewCountPill: {
+    marginLeft: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: colors.brand.iceTint,
+    borderWidth: 1,
+    borderColor: colors.brand.iceBorder,
+  },
+  reviewCountText: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 11.5,
+    color: colors.brand.royal,
+  },
+  reviewCard: {
+    backgroundColor: "rgba(255,255,255,0.96)",
+    borderRadius: 20,
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorder,
+    padding: 14,
+    ...shadows.card,
+  },
+  reviewAvatarCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.brand.iceTint,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  reviewAvatarInitial: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 14,
+    color: colors.brand.royal,
+  },
+  reviewerName: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 13.5,
+    color: colors.brand.ink,
+    flexShrink: 1,
+  },
+  reviewMeta: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 11,
+    color: colors.brand.muted,
+  },
+  reviewStarBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: colors.brand.royal,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    gap: 3,
+  },
+  reviewStarText: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 11,
+    color: "#FFFFFF",
+  },
+  reviewComment: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 13,
+    lineHeight: 19,
+    color: colors.brand.slate,
+    marginTop: 4,
+  },
+  reviewEmptyCard: {
+    backgroundColor: "rgba(255,255,255,0.94)",
+    borderRadius: 20,
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorder,
+    padding: 20,
+    alignItems: "center",
+    gap: 4,
+  },
+  reviewEmptyTitle: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 14,
+    color: colors.brand.ink,
+    marginTop: 4,
+  },
+  reviewEmptySub: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 12,
+    color: colors.brand.slate,
+    textAlign: "center",
   },
   // Curved Bottom Price Wave Bar
   bottomWaveWrap: {

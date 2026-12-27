@@ -64,7 +64,8 @@ export function BookingSummaryModal({
         artisanName: data.artisan.name,
         artisanTrade: data.artisan.trade,
         dateTime: `${data.dateLabel} • ${data.timeSlot}`,
-        scheduledDate: new Date().toISOString().split("T")[0],
+        scheduledDate:
+          data.dateISO || new Date().toISOString().split("T")[0],
         scheduledTime: data.timeSlot,
         priceNumeric: totalAmount,
         address: data.address,

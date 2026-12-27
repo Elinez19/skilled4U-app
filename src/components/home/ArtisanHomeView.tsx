@@ -256,7 +256,7 @@ export function ArtisanHomeView({
           borderRadius={20}
           style={{ marginBottom: 12 }}
           contentStyle={{ padding: 14 }}
-          onPress={() => router.push("/(auth)/profile-setup?role=artisan")}
+          onPress={() => router.push("/artisan-kyc" as any)}
         >
           <View className="flex-row items-center">
             <View

@@ -14,9 +14,12 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import Toast from "react-native-toast-message";
 import { GlossyBackdrop, SlideToConfirm } from "../components/motion";
-import { ARTISANS } from "../data/artisans";
 import { BookingCalendar } from "../components/ui/BookingCalendar";
+import { useMarketplace } from "../context/MarketplaceContext";
+import { ARTISANS } from "../data/artisans";
+import { parseHourlyRate } from "../lib/mappers";
 import { useDynamicIsland } from "../motion/DynamicIslandContext";
 
 const TIME_SLOTS = [
@@ -32,24 +35,33 @@ const TIME_SLOTS = [
 
 export default function BookServiceScreen() {
   const { showIsland } = useDynamicIsland();
+  const { artisans, savedAddress, createBookingAsync } = useMarketplace();
   const params = useLocalSearchParams<{
     artisanId?: string;
     artisanName?: string;
     artisanTrade?: string;
   }>();
 
+  const pool = artisans.length > 0 ? artisans : ARTISANS;
   const matchedArtisan =
-    ARTISANS.find(
+    pool.find(
       (a) =>
         a.id === params.artisanId ||
         a.name.toLowerCase() === (params.artisanName || "").toLowerCase()
-    ) || ARTISANS[0];
+    ) || pool[0];
 
-  const [selectedDateString, setSelectedDateString] = useState("2025-05-14");
-  const [formattedDate, setFormattedDate] = useState("Wed, 14 May 2025");
+  const todayISO = new Date().toISOString().split("T")[0];
+  const todayFormatted = new Date().toLocaleDateString("en-US", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  const [selectedDateString, setSelectedDateString] = useState(todayISO);
+  const [formattedDate, setFormattedDate] = useState(todayFormatted);
   const [selectedTime, setSelectedTime] = useState("11:00 AM");
   const [serviceAddress, setServiceAddress] = useState(
-    "12 Freedom Street, Abuja"
+    savedAddress || "12 Freedom Street, Abuja"
   );
   const [additionalDetails, setAdditionalDetails] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -74,39 +86,57 @@ export default function BookServiceScreen() {
   );
 
   const handleConfirmBooking = async () => {
+    if (isSubmitting) return;
     setIsSubmitting(true);
 
     try {
-      const existingRaw = await AsyncStorage.getItem("skilled4u_bookings");
-      const existing = existingRaw ? JSON.parse(existingRaw) : [];
-      const newBooking = {
-        id: `bk-${Date.now()}`,
-        service: matchedArtisan.trade === "Plumber" ? "Plumbing" : matchedArtisan.trade,
+      const created = await createBookingAsync({
+        artisanId: matchedArtisan.id,
+        categoryId: matchedArtisan.categoryId || null,
+        service:
+          matchedArtisan.trade === "Plumber"
+            ? "Plumbing Repair"
+            : matchedArtisan.trade,
         artisanName: matchedArtisan.name,
         artisanTrade: matchedArtisan.trade,
         dateTime: `${formattedDate} • ${selectedTime}`,
-        price: matchedArtisan.hourlyRate || "₦15,000",
-        address: serviceAddress,
-        notes: additionalDetails,
-        status: "On the Way",
-      };
-      await AsyncStorage.setItem(
-        "skilled4u_bookings",
-        JSON.stringify([newBooking, ...existing])
-      );
-    } catch {
-      // ignore storage errors
+        scheduledDate: selectedDateString,
+        scheduledTime: selectedTime,
+        priceNumeric: parseHourlyRate(matchedArtisan.hourlyRate, 15000),
+        address: serviceAddress.trim() || savedAddress || "Abuja",
+        notes: additionalDetails.trim(),
+      });
+
+      Toast.show({
+        type: "success",
+        text1: "Booking Confirmed!",
+        text2: `${matchedArtisan.name} • ${created.price}`,
+      });
+      showIsland({
+        title: "Booking Confirmed!",
+        subtitle: `${matchedArtisan.name} • ${formattedDate} ${selectedTime}`,
+        tone: "success",
+      });
+
+      router.replace("/(tabs)/jobs?view=tracking");
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Could not create booking. Please try again.";
+      Toast.show({
+        type: "error",
+        text1: "Booking Failed",
+        text2: msg,
+      });
+      showIsland({
+        title: "Booking Failed",
+        subtitle: msg,
+        tone: "warning",
+      });
     } finally {
       setIsSubmitting(false);
     }
-
-    showIsland({
-      title: "Booking Confirmed!",
-      subtitle: `${matchedArtisan.name} • ${formattedDate} ${selectedTime}`,
-      tone: "success",
-    });
-
-    router.replace("/(tabs)/jobs?view=tracking");
   };
 
   return (

@@ -66,13 +66,19 @@ export default function LiveBookingTrackingScreen() {
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const { showIsland } = useDynamicIsland();
-  const { bookings, activeBooking, updateBookingStatus, triggerLiveAlert } =
-    useMarketplace();
+  const {
+    role,
+    artisans,
+    bookings,
+    activeBooking,
+    updateBookingStatus,
+    triggerLiveAlert,
+  } = useMarketplace();
 
-  const artisan = useMemo(
-    () => ARTISANS.find((a) => a.id === id) ?? ARTISANS[0],
-    [id]
-  );
+  const artisan = useMemo(() => {
+    const pool = artisans.length > 0 ? artisans : ARTISANS;
+    return pool.find((a) => a.id === id) ?? ARTISANS.find((a) => a.id === id) ?? pool[0];
+  }, [artisans, id]);
 
   const liveBooking = useMemo(
     () =>
@@ -93,7 +99,9 @@ export default function LiveBookingTrackingScreen() {
     playMotionSound("tick");
     setStageIdx(idx);
     const stage = STAGES[idx];
-    if (liveBooking) {
+    // Backend RBAC: only artisans (or admins) may transition to accepted/in_progress;
+    // clients can mark completed/cancelled, so intermediate taps remain a live preview for clients.
+    if (liveBooking && role === "artisan") {
       updateBookingStatus(liveBooking.id, stage.bookingStatus);
     }
     if (idx === 2) {

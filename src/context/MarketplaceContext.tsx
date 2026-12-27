@@ -9,6 +9,7 @@ import React, {
   useState,
 } from "react";
 import { ImageSourcePropType } from "react-native";
+import Toast from "react-native-toast-message";
 import { images } from "../constants/images";
 import { Artisan, ARTISANS } from "../data/artisans";
 import { Category, POPULAR_CATEGORIES } from "../data/categories";
@@ -187,6 +188,10 @@ interface MarketplaceContextValue {
   createBooking: (input: CreateBookingInput) => LiveBooking;
   createBookingAsync: (input: CreateBookingInput) => Promise<LiveBooking>;
   updateBookingStatus: (bookingId: string, nextStatus: BookingStatus) => void;
+  updateBookingStatusAsync: (
+    bookingId: string,
+    nextStatus: BookingStatus
+  ) => Promise<void>;
   cancelBooking: (bookingId: string, reason: string) => void;
   payBookingEscrow: (
     bookingId: string,
@@ -855,12 +860,12 @@ export function MarketplaceProvider({
     [artisans, createBookingAsync, savedAddress, userName]
   );
 
-  const updateBookingStatus = useCallback(
-    (bookingId: string, nextStatus: BookingStatus) => {
+  const updateBookingStatusAsync = useCallback(
+    async (bookingId: string, nextStatus: BookingStatus): Promise<void> => {
       const target = bookings.find((b) => b.id === bookingId);
 
       if (isAuthenticated && target?.isLiveApi) {
-        updateBookingMutation.mutate({
+        await updateBookingMutation.mutateAsync({
           id: bookingId,
           status: toApiBookingStatus(nextStatus),
         });
@@ -893,6 +898,22 @@ export function MarketplaceProvider({
       }
     },
     [bookings, isAuthenticated, pushNotification, updateBookingMutation]
+  );
+
+  const updateBookingStatus = useCallback(
+    (bookingId: string, nextStatus: BookingStatus) => {
+      void updateBookingStatusAsync(bookingId, nextStatus).catch((err) => {
+        Toast.show({
+          type: "error",
+          text1: "Booking Update Failed",
+          text2:
+            err instanceof Error
+              ? err.message
+              : "Could not update booking status.",
+        });
+      });
+    },
+    [updateBookingStatusAsync]
   );
 
   const cancelBooking = useCallback(
@@ -1155,6 +1176,7 @@ export function MarketplaceProvider({
         createBooking,
         createBookingAsync,
         updateBookingStatus,
+        updateBookingStatusAsync,
         cancelBooking,
         payBookingEscrow,
         releaseBookingEscrow,

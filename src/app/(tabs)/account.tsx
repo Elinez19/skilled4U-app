@@ -120,8 +120,11 @@ export default function AccountScreen() {
       case "skills":
         router.push("/(auth)/profile-setup?role=artisan&step=3");
         break;
+      case "documents":
+        router.push("/artisan-kyc" as any);
+        break;
       case "help":
-        router.push("/(tabs)/support");
+        router.push("/(tabs)/support?tab=tickets" as any);
         break;
       default:
         showIsland({

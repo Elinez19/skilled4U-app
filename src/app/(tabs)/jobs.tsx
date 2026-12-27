@@ -14,6 +14,7 @@ import {
 } from "react-native";
 import Animated, { FadeInDown, LinearTransition } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
+import Toast from "react-native-toast-message";
 import {
   CancelBookingModal,
   JobCompletionModal,
@@ -56,13 +57,14 @@ export default function BookingsScreen() {
     isAuthenticated,
     role,
     setRole,
+    artisans,
     bookings,
     isBookingsLoading,
     bookingsError,
     payments,
     activeBooking,
     savedAddress,
-    createBooking,
+    createBookingAsync,
     updateBookingStatus,
     cancelBooking,
     releaseBookingEscrow,
@@ -624,23 +626,58 @@ export default function BookingsScreen() {
       <QuickRequestStepperModal
         visible={showQuickRequest}
         onClose={() => setShowQuickRequest(false)}
-        onCreateRequest={({ service, budget }) => {
-          const created = createBooking({
-            service,
-            artisanName: "Emeka Okafor",
-            dateTime: "Today • Instant Dispatch",
-            priceNumeric: budget,
-            address: savedAddress,
-            paymentMethod: "wallet",
-          });
-          setActiveTab("Upcoming");
-          setCelebrateTick((t) => t + 1);
-          showIsland({
-            title: "Booking Created!",
-            subtitle: `${service} dispatched`,
-            badgeText: created.price,
-            tone: "success",
-          });
+        onCreateRequest={async ({ service, budget }) => {
+          const serviceKeyword = service.toLowerCase().split(" ")[0] || "";
+          const matchedArtisan =
+            artisans.find(
+              (a) =>
+                a.serviceKey.includes(serviceKeyword) ||
+                a.trade.toLowerCase().includes(serviceKeyword)
+            ) ?? artisans[0];
+
+          try {
+            const created = await createBookingAsync({
+              artisanId: matchedArtisan?.id,
+              categoryId: matchedArtisan?.categoryId || null,
+              service,
+              artisanName: matchedArtisan?.name || "Skilled4U Pro",
+              artisanTrade: matchedArtisan?.trade || service,
+              dateTime: "Today • Instant Dispatch",
+              scheduledDate: new Date().toISOString().split("T")[0],
+              scheduledTime: "Express Dispatch",
+              priceNumeric: budget,
+              address: savedAddress,
+              paymentMethod: "card",
+            });
+            setActiveTab("Upcoming");
+            setCelebrateTick((t) => t + 1);
+            Toast.show({
+              type: "success",
+              text1: "Booking Created!",
+              text2: `${service} sent to ${created.artisanName}`,
+            });
+            showIsland({
+              title: "Booking Created!",
+              subtitle: `${service} dispatched`,
+              badgeText: created.price,
+              tone: "success",
+            });
+          } catch (err) {
+            const msg =
+              err instanceof Error
+                ? err.message
+                : "Could not create quick booking.";
+            Toast.show({
+              type: "error",
+              text1: "Quick Booking Failed",
+              text2: msg,
+            });
+            showIsland({
+              title: "Quick Booking Failed",
+              subtitle: msg,
+              tone: "warning",
+            });
+          }
         }}
       />
 
@@ -700,12 +737,18 @@ export default function BookingsScreen() {
                 comment: finalComment,
               });
             } catch (err) {
+              const msg =
+                err instanceof Error
+                  ? err.message
+                  : "Could not submit review right now";
+              Toast.show({
+                type: "error",
+                text1: "Review Notice",
+                text2: msg,
+              });
               showIsland({
                 title: "Review Notice",
-                subtitle:
-                  err instanceof Error
-                    ? err.message
-                    : "Could not submit review right now",
+                subtitle: msg,
                 tone: "warning",
               });
               return;
@@ -713,6 +756,11 @@ export default function BookingsScreen() {
           }
 
           setCelebrateTick((t) => t + 1);
+          Toast.show({
+            type: "success",
+            text1: "Review Submitted!",
+            text2: "Thank you for rating your Skilled4U pro.",
+          });
           showIsland({
             title: "Review Submitted!",
             subtitle: "Thank you for rating your pro",

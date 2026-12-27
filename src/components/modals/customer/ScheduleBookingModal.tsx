@@ -11,6 +11,7 @@ import { BaseBottomSheet } from "../common/BaseBottomSheet";
 
 export interface BookingScheduleData {
   artisan: Artisan;
+  dateISO: string;
   dateLabel: string;
   timeSlot: string;
   address: string;
@@ -60,9 +61,15 @@ export function ScheduleBookingModal({
   onProceedToSummary,
 }: ScheduleBookingModalProps) {
   const { savedAddress } = useMarketplace();
-  const [selectedDateISO, setSelectedDateISO] = useState("2025-05-14");
+  const todayISO = new Date().toISOString().split("T")[0];
+  const todayLabel = new Date().toLocaleDateString("en-US", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  });
+  const [selectedDateISO, setSelectedDateISO] = useState(todayISO);
   const [selectedDateFormatted, setSelectedDateFormatted] =
-    useState("Today, 14 May");
+    useState(todayLabel);
   const [selectedTime, setSelectedTime] = useState("Express (Next 15 mins)");
   const [addressChoice, setAddressChoice] = useState("primary");
   const [customAddress, setCustomAddress] = useState(
@@ -178,6 +185,7 @@ export function ScheduleBookingModal({
         onPress={() =>
           onProceedToSummary({
             artisan,
+            dateISO: selectedDateISO,
             dateLabel: selectedDateFormatted,
             timeSlot: selectedTime,
             address: resolvedAddress,

@@ -1,14 +1,15 @@
 import { Ionicons } from "@expo/vector-icons";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { LinearGradient } from "expo-linear-gradient";
-import { useFocusEffect } from "expo-router";
-import React, { useCallback, useState } from "react";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  ActivityIndicator,
   Image,
   ImageSourcePropType,
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -18,11 +19,30 @@ import {
 } from "react-native";
 import Animated, { FadeInUp } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { GlossyBackdrop, GlossyCard } from "../../components/motion";
+import Toast from "react-native-toast-message";
+import { ModalSelector } from "../../components/ModalSelector";
+import { BaseBottomSheet } from "../../components/modals/common/BaseBottomSheet";
+import { GlossyBackdrop, GlossyButton, GlossyCard } from "../../components/motion";
+import { SelectField } from "../../components/SelectField";
 import { images } from "../../constants/images";
 import { colors, gradients, shadows } from "../../constants/theme";
+import { useMarketplace } from "../../context/MarketplaceContext";
+import {
+  useCreateDisputeMutation,
+  useCreateSupportTicketMutation,
+  useDisputes,
+  useSupportTickets,
+} from "../../hooks/useSupportTickets";
+import { formatNaira } from "../../lib/mappers";
+import {
+  disputeSchema,
+  extractZodErrors,
+  supportTicketSchema,
+} from "../../lib/validators/auth";
 import { useDynamicIsland } from "../../motion/DynamicIslandContext";
-import { triggerLightHaptic } from "../../motion/haptics";
+import { triggerLightHaptic, triggerSelectionHaptic } from "../../motion/haptics";
+
+type SupportSurfaceTab = "messages" | "tickets" | "disputes";
 
 interface ConversationItem {
   id: string;
@@ -125,9 +145,43 @@ const INITIAL_CHAT_MESSAGES: ChatMessage[] = [
   },
 ];
 
-export default function MessagesScreen() {
+function getStatusBadgeColors(status: string) {
+  switch (status) {
+    case "completed":
+    case "resolved":
+      return { bg: "#ECFDF5", text: "#059669", label: status === "resolved" ? "Resolved" : "Resolved" };
+    case "in_progress":
+    case "held":
+      return { bg: "#EFF6FF", text: colors.brand.royal, label: status === "held" ? "Escrow Held" : "In Progress" };
+    case "disputed":
+      return { bg: "#FEF2F2", text: "#DC2626", label: "Disputed" };
+    default:
+      return { bg: "#FFFBEB", text: "#D97706", label: "Open" };
+  }
+}
+
+export default function MessagesAndSupportScreen() {
+  const router = useRouter();
+  const params = useLocalSearchParams<{
+    tab?: string;
+    bookingId?: string;
+    artisanName?: string;
+  }>();
   const { showIsland } = useDynamicIsland();
-  const [role, setRole] = useState<"customer" | "artisan">("customer");
+  const {
+    isAuthenticated,
+    authUser,
+    role,
+    userName,
+    savedAddress,
+    bookings,
+  } = useMarketplace();
+
+  const [activeTab, setActiveTab] = useState<SupportSurfaceTab>(
+    params.tab === "tickets" || params.tab === "disputes"
+      ? params.tab
+      : "messages"
+  );
   const [activeConversation, setActiveConversation] =
     useState<ConversationItem | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>(
@@ -135,24 +189,81 @@ export default function MessagesScreen() {
   );
   const [inputText, setInputText] = useState("");
 
-  useFocusEffect(
-    useCallback(() => {
-      const loadRole = async () => {
-        try {
-          const raw = await AsyncStorage.getItem("skilled4u_user_draft");
-          if (raw) {
-            const parsed = JSON.parse(raw);
-            if (parsed.role === "artisan" || parsed.role === "customer") {
-              setRole(parsed.role);
-            }
-          }
-        } catch {
-          // ignore
-        }
-      };
-      loadRole();
-    }, [])
+  // Live Support Tickets & Disputes queries/mutations
+  const ticketsQuery = useSupportTickets(isAuthenticated);
+  const createTicketMutation = useCreateSupportTicketMutation();
+  const disputesQuery = useDisputes(isAuthenticated);
+  const createDisputeMutation = useCreateDisputeMutation();
+
+  const [refreshing, setRefreshing] = useState(false);
+
+  // Ticket modal state
+  const [showTicketModal, setShowTicketModal] = useState(false);
+  const [ticketSubject, setTicketSubject] = useState("");
+  const [ticketCity, setTicketCity] = useState(
+    authUser?.city || savedAddress.split(",").slice(-1)[0]?.trim() || "Abuja"
   );
+  const [ticketPriority, setTicketPriority] = useState<"Normal" | "High">(
+    "Normal"
+  );
+  const [ticketErrors, setTicketErrors] = useState<{
+    subject?: string;
+    city?: string;
+  }>({});
+
+  // Dispute modal state
+  const [showDisputeModal, setShowDisputeModal] = useState(false);
+  const [showBookingPicker, setShowBookingPicker] = useState(false);
+  const [disputeBookingId, setDisputeBookingId] = useState(
+    params.bookingId || ""
+  );
+  const [disputeReason, setDisputeReason] = useState("");
+  const [disputeErrors, setDisputeErrors] = useState<{
+    bookingId?: string;
+    reason?: string;
+  }>({});
+
+  useEffect(() => {
+    if (params.tab === "tickets" || params.tab === "disputes" || params.tab === "messages") {
+      setActiveTab(params.tab);
+    }
+    if (params.bookingId) {
+      setDisputeBookingId(params.bookingId);
+      setActiveTab("disputes");
+      setShowDisputeModal(true);
+    }
+  }, [params.bookingId, params.tab]);
+
+  const liveBookings = useMemo(
+    () => bookings.filter((b) => b.isLiveApi),
+    [bookings]
+  );
+
+  const bookingPickerOptions = useMemo(
+    () =>
+      liveBookings.map((b) => ({
+        label: `${b.bookingCode || b.id.slice(0, 8)} • ${b.service}`,
+        value: b.id,
+        subLabel: `${b.artisanName} • ${b.price}`,
+      })),
+    [liveBookings]
+  );
+
+  const selectedDisputeBookingLabel = useMemo(() => {
+    const found = liveBookings.find((b) => b.id === disputeBookingId);
+    if (!found) return "";
+    return `${found.bookingCode || found.id.slice(0, 8)} • ${found.service}`;
+  }, [disputeBookingId, liveBookings]);
+
+  const handleRefresh = useCallback(async () => {
+    if (!isAuthenticated) return;
+    setRefreshing(true);
+    try {
+      await Promise.all([ticketsQuery.refetch(), disputesQuery.refetch()]);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [disputesQuery, isAuthenticated, ticketsQuery]);
 
   const handleSendMessage = () => {
     const trimmed = inputText.trim();
@@ -167,6 +278,109 @@ export default function MessagesScreen() {
     };
     setMessages((prev) => [...prev, newMsg]);
     setInputText("");
+  };
+
+  const handleCreateTicket = async () => {
+    const parsed = supportTicketSchema.safeParse({
+      subject: ticketSubject,
+      city: ticketCity,
+      priority: ticketPriority,
+    });
+
+    if (!parsed.success) {
+      const { fieldErrors, firstMessage } = extractZodErrors<
+        "subject" | "city"
+      >(parsed.error);
+      setTicketErrors(fieldErrors);
+      Toast.show({
+        type: "error",
+        text1: "Check Ticket Details",
+        text2: firstMessage,
+      });
+      return;
+    }
+
+    setTicketErrors({});
+    try {
+      const created = await createTicketMutation.mutateAsync({
+        requesterName: authUser?.name || userName || "Skilled4U User",
+        subject: parsed.data.subject,
+        city: parsed.data.city,
+        priority: parsed.data.priority,
+      });
+      setTicketSubject("");
+      setTicketPriority("Normal");
+      setShowTicketModal(false);
+      Toast.show({
+        type: "success",
+        text1: `Ticket ${created.ticketCode} Created`,
+        text2: "Our support team has received your request.",
+      });
+      showIsland({
+        title: `Ticket ${created.ticketCode}`,
+        subtitle: "Support team notified",
+        tone: "success",
+      });
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Could not submit support ticket.";
+      Toast.show({
+        type: "error",
+        text1: "Ticket Failed",
+        text2: msg,
+      });
+    }
+  };
+
+  const handleCreateDispute = async () => {
+    const parsed = disputeSchema.safeParse({
+      bookingId: disputeBookingId,
+      reason: disputeReason,
+    });
+
+    if (!parsed.success) {
+      const { fieldErrors, firstMessage } = extractZodErrors<
+        "bookingId" | "reason"
+      >(parsed.error);
+      setDisputeErrors(fieldErrors);
+      Toast.show({
+        type: "error",
+        text1: "Check Dispute Details",
+        text2: firstMessage,
+      });
+      return;
+    }
+
+    setDisputeErrors({});
+    try {
+      const created = await createDisputeMutation.mutateAsync({
+        bookingId: parsed.data.bookingId,
+        reason: parsed.data.reason,
+      });
+      setDisputeReason("");
+      setDisputeBookingId("");
+      setShowDisputeModal(false);
+      Toast.show({
+        type: "success",
+        text1: `Dispute ${created.caseCode} Opened`,
+        text2: "Escrow funds are protected while Trust & Safety reviews.",
+      });
+      showIsland({
+        title: `Case ${created.caseCode}`,
+        subtitle: "Escrow dispute opened",
+        tone: "warning",
+      });
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Could not open dispute case.";
+      Toast.show({
+        type: "error",
+        text1: "Dispute Failed",
+        text2: msg,
+      });
+    }
   };
 
   if (activeConversation) {
@@ -298,7 +512,6 @@ export default function MessagesScreen() {
             })}
           </ScrollView>
 
-          {/* Glossy Composer Bar (raised above floating glass tab bar) */}
           <View style={styles.composerWrap}>
             <TouchableOpacity
               onPress={() =>
@@ -344,79 +557,554 @@ export default function MessagesScreen() {
     <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
       <GlossyBackdrop variant="app" />
 
+      {/* Header */}
       <View className="flex-row items-center justify-between px-5 pt-2 pb-3">
         <View>
-          <Text style={styles.eyebrow}>Direct Support & Chats</Text>
-          <Text style={styles.pageTitle}>Messages</Text>
+          <Text style={styles.eyebrow}>Direct Chats & Resolution Center</Text>
+          <Text style={styles.pageTitle}>
+            {activeTab === "messages"
+              ? "Messages"
+              : activeTab === "tickets"
+                ? "Support"
+                : "Disputes"}
+          </Text>
         </View>
 
-        <Pressable
-          onPress={() => setActiveConversation(CONVERSATIONS[0])}
-          style={styles.quickChatPill}
-        >
-          <Ionicons
-            name="chatbubbles-outline"
-            size={14}
-            color={colors.brand.royal}
-          />
-          <Text style={styles.quickChatText}>Active Chat</Text>
-        </Pressable>
+        {activeTab === "messages" ? (
+          <Pressable
+            onPress={() => setActiveConversation(CONVERSATIONS[0])}
+            style={styles.quickActionPill}
+          >
+            <Ionicons
+              name="chatbubbles-outline"
+              size={14}
+              color={colors.brand.royal}
+            />
+            <Text style={styles.quickActionText}>Active Chat</Text>
+          </Pressable>
+        ) : activeTab === "tickets" ? (
+          <Pressable
+            onPress={() => setShowTicketModal(true)}
+            style={styles.quickActionPillBlue}
+          >
+            <Ionicons name="add" size={16} color="#FFFFFF" />
+            <Text style={styles.quickActionTextWhite}>New Ticket</Text>
+          </Pressable>
+        ) : (
+          <Pressable
+            onPress={() => setShowDisputeModal(true)}
+            style={styles.quickActionPillBlue}
+          >
+            <Ionicons name="shield-outline" size={14} color="#FFFFFF" />
+            <Text style={styles.quickActionTextWhite}>Open Dispute</Text>
+          </Pressable>
+        )}
+      </View>
+
+      {/* Glossy 3-Tab Switcher: Messages | Support | Disputes */}
+      <View className="px-5 mb-4">
+        <View style={styles.segmentWrap}>
+          {(
+            [
+              { id: "messages", label: "Messages", icon: "chatbubble-outline" },
+              { id: "tickets", label: "Support", icon: "help-buoy-outline" },
+              { id: "disputes", label: "Disputes", icon: "shield-outline" },
+            ] as const
+          ).map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <Pressable
+                key={tab.id}
+                onPress={() => {
+                  triggerSelectionHaptic();
+                  setActiveTab(tab.id);
+                }}
+                style={styles.segmentBtn}
+              >
+                {active ? (
+                  <LinearGradient
+                    colors={[...gradients.glossyBlue]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={StyleSheet.absoluteFill}
+                  />
+                ) : null}
+                <Ionicons
+                  name={tab.icon}
+                  size={14}
+                  color={active ? "#FFFFFF" : colors.brand.ink}
+                />
+                <Text
+                  style={[
+                    styles.segmentText,
+                    { color: active ? "#FFFFFF" : colors.brand.ink },
+                  ]}
+                >
+                  {tab.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
 
       <ScrollView
         contentContainerStyle={styles.listScrollContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          activeTab !== "messages" ? (
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={handleRefresh}
+              tintColor="#1664F6"
+              colors={["#1664F6"]}
+            />
+          ) : undefined
+        }
       >
-        {(role === "artisan" ? CONVERSATIONS.slice(1) : CONVERSATIONS).map(
-          (item, idx) => (
-            <Animated.View
-              key={item.id}
-              entering={FadeInUp.delay(idx * 35).duration(220)}
-            >
-              <GlossyCard
-                variant="white"
-                borderRadius={22}
-                onPress={() => setActiveConversation(item)}
-                style={{ marginBottom: 11 }}
-                contentStyle={styles.convRow}
+        {activeTab === "messages" ? (
+          (role === "artisan" ? CONVERSATIONS.slice(1) : CONVERSATIONS).map(
+            (item, idx) => (
+              <Animated.View
+                key={item.id}
+                entering={FadeInUp.delay(idx * 35).duration(220)}
               >
-                <View className="w-14 h-14 rounded-full overflow-hidden bg-[#EDF5FF] border-2 border-[#D8E8FF]">
-                  <Image
-                    source={item.avatar}
-                    className="w-full h-full"
-                    resizeMode="cover"
-                  />
-                </View>
-
-                <View className="flex-1 ml-3.5 pr-2">
-                  <Text style={styles.convName}>{item.name}</Text>
-                  <Text style={styles.convSub} numberOfLines={2}>
-                    {item.subtitle}
-                  </Text>
-                </View>
-
-                <View className="items-end justify-between self-stretch py-0.5">
-                  <Text style={styles.convTime}>{item.timeAgo}</Text>
-                  {item.unreadCount ? (
-                    <LinearGradient
-                      colors={[...gradients.glossyBlue]}
-                      style={styles.unreadDot}
-                    >
-                      <Text style={styles.unreadText}>{item.unreadCount}</Text>
-                    </LinearGradient>
-                  ) : (
-                    <Ionicons
-                      name="chevron-forward"
-                      size={16}
-                      color={colors.brand.muted}
+                <GlossyCard
+                  variant="white"
+                  borderRadius={22}
+                  onPress={() => setActiveConversation(item)}
+                  style={{ marginBottom: 11 }}
+                  contentStyle={styles.convRow}
+                >
+                  <View className="w-14 h-14 rounded-full overflow-hidden bg-[#EDF5FF] border-2 border-[#D8E8FF]">
+                    <Image
+                      source={item.avatar}
+                      className="w-full h-full"
+                      resizeMode="cover"
                     />
-                  )}
-                </View>
-              </GlossyCard>
-            </Animated.View>
+                  </View>
+
+                  <View className="flex-1 ml-3.5 pr-2">
+                    <Text style={styles.convName}>{item.name}</Text>
+                    <Text style={styles.convSub} numberOfLines={2}>
+                      {item.subtitle}
+                    </Text>
+                  </View>
+
+                  <View className="items-end justify-between self-stretch py-0.5">
+                    <Text style={styles.convTime}>{item.timeAgo}</Text>
+                    {item.unreadCount ? (
+                      <LinearGradient
+                        colors={[...gradients.glossyBlue]}
+                        style={styles.unreadDot}
+                      >
+                        <Text style={styles.unreadText}>
+                          {item.unreadCount}
+                        </Text>
+                      </LinearGradient>
+                    ) : (
+                      <Ionicons
+                        name="chevron-forward"
+                        size={16}
+                        color={colors.brand.muted}
+                      />
+                    )}
+                  </View>
+                </GlossyCard>
+              </Animated.View>
+            )
           )
+        ) : !isAuthenticated ? (
+          <GlossyCard
+            variant="white"
+            borderRadius={24}
+            contentStyle={styles.emptyBox}
+          >
+            <Ionicons
+              name="lock-closed-outline"
+              size={30}
+              color={colors.brand.royal}
+            />
+            <Text style={styles.emptyTitle}>Sign In Required</Text>
+            <Text style={styles.emptySub}>
+              Sign in to view and submit live support tickets or escrow disputes.
+            </Text>
+            <GlossyButton
+              title="Sign In"
+              variant="blue"
+              size="sm"
+              onPress={() => router.push("/(auth)/sign-in")}
+              style={{ marginTop: 14, width: 160 }}
+            />
+          </GlossyCard>
+        ) : activeTab === "tickets" ? (
+          ticketsQuery.isLoading ? (
+            <GlossyCard
+              variant="white"
+              borderRadius={24}
+              contentStyle={styles.emptyBox}
+            >
+              <ActivityIndicator size="large" color={colors.brand.royal} />
+              <Text style={[styles.emptySub, { marginTop: 10 }]}>
+                Loading your support tickets...
+              </Text>
+            </GlossyCard>
+          ) : ticketsQuery.data && ticketsQuery.data.length > 0 ? (
+            ticketsQuery.data.map((ticket, idx) => {
+              const badge = getStatusBadgeColors(ticket.status);
+              return (
+                <Animated.View
+                  key={ticket.id}
+                  entering={FadeInUp.delay(idx * 35).duration(220)}
+                >
+                  <GlossyCard
+                    variant="white"
+                    borderRadius={22}
+                    style={{ marginBottom: 11 }}
+                    contentStyle={{ padding: 15 }}
+                  >
+                    <View className="flex-row items-center justify-between mb-1.5">
+                      <View className="flex-row items-center gap-2">
+                        <Text style={styles.codeLabel}>{ticket.ticketCode}</Text>
+                        <View
+                          style={[
+                            styles.priorityChip,
+                            ticket.priority === "High" && {
+                              backgroundColor: "#FEF2F2",
+                              borderColor: "#FECACA",
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.priorityText,
+                              ticket.priority === "High" && {
+                                color: "#DC2626",
+                              },
+                            ]}
+                          >
+                            {ticket.priority}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <View
+                        style={[
+                          styles.statusChip,
+                          { backgroundColor: badge.bg },
+                        ]}
+                      >
+                        <Text
+                          style={[styles.statusChipText, { color: badge.text }]}
+                        >
+                          {badge.label}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <Text style={styles.ticketSubject}>{ticket.subject}</Text>
+                    <Text style={styles.ticketMeta}>
+                      {ticket.city} • Updated {ticket.updatedAt}
+                    </Text>
+                  </GlossyCard>
+                </Animated.View>
+              );
+            })
+          ) : (
+            <GlossyCard
+              variant="white"
+              borderRadius={24}
+              contentStyle={styles.emptyBox}
+            >
+              <Ionicons
+                name="help-buoy-outline"
+                size={30}
+                color={colors.brand.royal}
+              />
+              <Text style={styles.emptyTitle}>No Support Tickets Yet</Text>
+              <Text style={styles.emptySub}>
+                Need help with a booking, verification, or payout? Open a ticket
+                and our Abuja support team will reply quickly.
+              </Text>
+              <GlossyButton
+                title="Create Support Ticket"
+                variant="blue"
+                size="sm"
+                onPress={() => setShowTicketModal(true)}
+                style={{ marginTop: 14, width: 210 }}
+              />
+            </GlossyCard>
+          )
+        ) : disputesQuery.isLoading ? (
+          <GlossyCard
+            variant="white"
+            borderRadius={24}
+            contentStyle={styles.emptyBox}
+          >
+            <ActivityIndicator size="large" color={colors.brand.royal} />
+            <Text style={[styles.emptySub, { marginTop: 10 }]}>
+              Loading your dispute cases...
+            </Text>
+          </GlossyCard>
+        ) : disputesQuery.data && disputesQuery.data.length > 0 ? (
+          disputesQuery.data.map((item, idx) => {
+            const badge = getStatusBadgeColors(item.status);
+            return (
+              <Animated.View
+                key={item.id}
+                entering={FadeInUp.delay(idx * 35).duration(220)}
+              >
+                <GlossyCard
+                  variant="white"
+                  borderRadius={22}
+                  style={{ marginBottom: 11 }}
+                  contentStyle={{ padding: 15 }}
+                >
+                  <View className="flex-row items-center justify-between mb-1.5">
+                    <Text style={styles.codeLabel}>
+                      {item.caseCode} • {item.bookingCode}
+                    </Text>
+                    <View
+                      style={[styles.statusChip, { backgroundColor: badge.bg }]}
+                    >
+                      <Text
+                        style={[styles.statusChipText, { color: badge.text }]}
+                      >
+                        {badge.label}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <Text style={styles.ticketSubject}>{item.serviceTitle}</Text>
+                  <Text style={styles.disputeReason}>{item.reason}</Text>
+
+                  <View className="flex-row items-center justify-between mt-2.5 pt-2.5 border-t border-[#EEF4FC]">
+                    <Text style={styles.ticketMeta}>
+                      Escrow: {formatNaira(item.escrowAmount)}
+                    </Text>
+                    <Text style={styles.ticketMeta}>{item.createdAt}</Text>
+                  </View>
+                </GlossyCard>
+              </Animated.View>
+            );
+          })
+        ) : (
+          <GlossyCard
+            variant="white"
+            borderRadius={24}
+            contentStyle={styles.emptyBox}
+          >
+            <Ionicons
+              name="shield-checkmark-outline"
+              size={30}
+              color={colors.brand.royal}
+            />
+            <Text style={styles.emptyTitle}>No Active Disputes</Text>
+            <Text style={styles.emptySub}>
+              If something goes wrong with a booking, you can open an escrow
+              dispute so Trust & Safety protects your funds.
+            </Text>
+            <GlossyButton
+              title="Open Booking Dispute"
+              variant="blue"
+              size="sm"
+              onPress={() => setShowDisputeModal(true)}
+              style={{ marginTop: 14, width: 210 }}
+            />
+          </GlossyCard>
         )}
       </ScrollView>
+
+      {/* New Support Ticket Bottom Sheet */}
+      <BaseBottomSheet
+        visible={showTicketModal}
+        onClose={() => setShowTicketModal(false)}
+        title="New Support Ticket"
+        subtitle="Direct line to Skilled4U Support"
+        scrollable
+        maxHeight="85%"
+      >
+        <Text style={styles.sheetLabel}>Priority</Text>
+        <View className="flex-row gap-2.5 mb-4">
+          {(["Normal", "High"] as const).map((p) => {
+            const active = ticketPriority === p;
+            return (
+              <Pressable
+                key={p}
+                onPress={() => setTicketPriority(p)}
+                style={[
+                  styles.priorityToggle,
+                  active && styles.priorityToggleActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.priorityToggleText,
+                    active && { color: "#FFFFFF" },
+                  ]}
+                >
+                  {p === "High" ? "High (Urgent)" : "Normal"}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <Text style={styles.sheetLabel}>City</Text>
+        <View
+          style={[
+            styles.sheetInputBox,
+            ticketErrors.city && { borderColor: "#DC2626", backgroundColor: "#FEF2F2" },
+          ]}
+        >
+          <TextInput
+            value={ticketCity}
+            onChangeText={(val) => {
+              setTicketCity(val);
+              if (ticketErrors.city) {
+                setTicketErrors((prev) => ({ ...prev, city: undefined }));
+              }
+            }}
+            placeholder="e.g. Abuja, Lagos"
+            placeholderTextColor="#89A3C4"
+            style={styles.sheetInput}
+          />
+        </View>
+        {ticketErrors.city ? (
+          <Text style={styles.errorText}>{ticketErrors.city}</Text>
+        ) : null}
+
+        <Text style={[styles.sheetLabel, { marginTop: 12 }]}>
+          How can we help?
+        </Text>
+        <View
+          style={[
+            styles.sheetTextAreaBox,
+            ticketErrors.subject && {
+              borderColor: "#DC2626",
+              backgroundColor: "#FEF2F2",
+            },
+          ]}
+        >
+          <TextInput
+            value={ticketSubject}
+            onChangeText={(val) => {
+              setTicketSubject(val);
+              if (ticketErrors.subject) {
+                setTicketErrors((prev) => ({ ...prev, subject: undefined }));
+              }
+            }}
+            placeholder="Describe your issue clearly..."
+            placeholderTextColor="#89A3C4"
+            multiline
+            numberOfLines={4}
+            textAlignVertical="top"
+            style={styles.sheetTextArea}
+          />
+        </View>
+        {ticketErrors.subject ? (
+          <Text style={styles.errorText}>{ticketErrors.subject}</Text>
+        ) : null}
+
+        <GlossyButton
+          title="Submit Ticket"
+          variant="blue"
+          rightIcon="paper-plane-outline"
+          onPress={handleCreateTicket}
+          loading={createTicketMutation.isPending}
+          style={{ marginTop: 18 }}
+        />
+      </BaseBottomSheet>
+
+      {/* Open Dispute Bottom Sheet */}
+      <BaseBottomSheet
+        visible={showDisputeModal}
+        onClose={() => setShowDisputeModal(false)}
+        title="Open Escrow Dispute"
+        subtitle="Freeze payout while Trust & Safety investigates"
+        scrollable
+        maxHeight="85%"
+      >
+        <SelectField
+          label="Select Booking"
+          placeholder={
+            liveBookings.length > 0
+              ? "Choose one of your bookings"
+              : "No live bookings found yet"
+          }
+          value={selectedDisputeBookingLabel}
+          onPress={() => {
+            if (liveBookings.length === 0) {
+              Toast.show({
+                type: "info",
+                text1: "No Live Bookings",
+                text2: "Create a booking first before opening a dispute.",
+              });
+              return;
+            }
+            setShowBookingPicker(true);
+          }}
+          className="mb-1"
+        />
+        {disputeErrors.bookingId ? (
+          <Text style={styles.errorText}>{disputeErrors.bookingId}</Text>
+        ) : null}
+
+        <Text style={[styles.sheetLabel, { marginTop: 12 }]}>
+          Dispute Reason
+        </Text>
+        <View
+          style={[
+            styles.sheetTextAreaBox,
+            disputeErrors.reason && {
+              borderColor: "#DC2626",
+              backgroundColor: "#FEF2F2",
+            },
+          ]}
+        >
+          <TextInput
+            value={disputeReason}
+            onChangeText={(val) => {
+              setDisputeReason(val);
+              if (disputeErrors.reason) {
+                setDisputeErrors((prev) => ({ ...prev, reason: undefined }));
+              }
+            }}
+            placeholder="Explain what went wrong (incomplete work, no-show, damage, billing issue)..."
+            placeholderTextColor="#89A3C4"
+            multiline
+            numberOfLines={4}
+            textAlignVertical="top"
+            style={styles.sheetTextArea}
+          />
+        </View>
+        {disputeErrors.reason ? (
+          <Text style={styles.errorText}>{disputeErrors.reason}</Text>
+        ) : null}
+
+        <GlossyButton
+          title="Open Dispute Case"
+          variant="blue"
+          rightIcon="shield-outline"
+          onPress={handleCreateDispute}
+          loading={createDisputeMutation.isPending}
+          style={{ marginTop: 18 }}
+        />
+      </BaseBottomSheet>
+
+      <ModalSelector
+        visible={showBookingPicker}
+        onClose={() => setShowBookingPicker(false)}
+        title="Select Booking to Dispute"
+        searchPlaceholder="Search booking code or service"
+        options={bookingPickerOptions}
+        onSelect={(val) => {
+          setDisputeBookingId(val);
+          if (disputeErrors.bookingId) {
+            setDisputeErrors((prev) => ({ ...prev, bookingId: undefined }));
+          }
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -437,7 +1125,7 @@ const styles = StyleSheet.create({
     lineHeight: 34,
     color: colors.brand.ink,
   },
-  quickChatPill: {
+  quickActionPill: {
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: "rgba(255,255,255,0.94)",
@@ -448,11 +1136,49 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     ...shadows.card,
   },
-  quickChatText: {
+  quickActionText: {
     fontFamily: "Poppins-SemiBold",
     fontSize: 12,
     color: colors.brand.ink,
     marginLeft: 5,
+  },
+  quickActionPillBlue: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: colors.brand.royal,
+    borderRadius: 999,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    ...shadows.blueGlow,
+  },
+  quickActionTextWhite: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 12,
+    color: "#FFFFFF",
+    marginLeft: 4,
+  },
+  segmentWrap: {
+    flexDirection: "row",
+    backgroundColor: "rgba(255,255,255,0.9)",
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorder,
+    padding: 4,
+    ...shadows.card,
+  },
+  segmentBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 8,
+    borderRadius: 999,
+    overflow: "hidden",
+    gap: 5,
+  },
+  segmentText: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 12,
   },
   listScrollContent: {
     paddingHorizontal: 18,
@@ -490,6 +1216,127 @@ const styles = StyleSheet.create({
     fontFamily: "Poppins-Bold",
     fontSize: 10.5,
     color: "#FFFFFF",
+  },
+  codeLabel: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 12,
+    color: colors.brand.royal,
+  },
+  priorityChip: {
+    backgroundColor: colors.brand.iceTint,
+    borderWidth: 1,
+    borderColor: colors.brand.iceBorder,
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  priorityText: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 10.5,
+    color: colors.brand.slate,
+  },
+  statusChip: {
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  statusChipText: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 11,
+  },
+  ticketSubject: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 14.5,
+    color: colors.brand.ink,
+    marginBottom: 3,
+  },
+  disputeReason: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 12.5,
+    lineHeight: 19,
+    color: colors.brand.slate,
+  },
+  ticketMeta: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 11.5,
+    color: colors.brand.muted,
+  },
+  emptyBox: {
+    alignItems: "center",
+    padding: 28,
+  },
+  emptyTitle: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 16,
+    color: colors.brand.ink,
+    marginTop: 10,
+  },
+  emptySub: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 12.5,
+    color: colors.brand.slate,
+    textAlign: "center",
+    marginTop: 4,
+    lineHeight: 19,
+  },
+  sheetLabel: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 13,
+    color: colors.brand.ink,
+    marginBottom: 6,
+  },
+  priorityToggle: {
+    flex: 1,
+    alignItems: "center",
+    paddingVertical: 10,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorder,
+    backgroundColor: "#F6FAFF",
+  },
+  priorityToggleActive: {
+    backgroundColor: colors.brand.royal,
+    borderColor: colors.brand.royal,
+  },
+  priorityToggleText: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 12.5,
+    color: colors.brand.ink,
+  },
+  sheetInputBox: {
+    backgroundColor: "#F6FAFF",
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorder,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    height: 46,
+    justifyContent: "center",
+  },
+  sheetInput: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 13.5,
+    color: colors.brand.ink,
+  },
+  sheetTextAreaBox: {
+    backgroundColor: "#F6FAFF",
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorder,
+    borderRadius: 16,
+    padding: 13,
+    minHeight: 100,
+  },
+  sheetTextArea: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 13.5,
+    color: colors.brand.ink,
+    minHeight: 74,
+  },
+  errorText: {
+    fontFamily: "Poppins-Medium",
+    fontSize: 12,
+    color: "#DC2626",
+    marginTop: 4,
+    marginLeft: 4,
   },
   chatHeader: {
     flexDirection: "row",
@@ -594,6 +1441,7 @@ const styles = StyleSheet.create({
     paddingBottom: 94,
     backgroundColor: "rgba(255,255,255,0.92)",
     borderTopWidth: 1,
+    borderBottomColor: colors.brand.iceBorder,
     borderTopColor: colors.brand.iceBorder,
   },
   attachBtn: {

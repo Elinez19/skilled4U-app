@@ -50,33 +50,72 @@ export default function JobDetailScreen() {
   const {
     role,
     setRole,
+    artisans,
     bookings,
     appliedJobIds,
     applyToJobLead,
     updateBookingStatus,
+    cancelBooking,
     savedAddress,
     triggerLiveAlert,
   } = useMarketplace();
 
-  const job = useMemo(
-    () => ARTISAN_JOB_REQUESTS.find((j) => j.id === id) ?? ARTISAN_JOB_REQUESTS[0],
-    [id]
+  const linkedBooking = useMemo(
+    () => bookings.find((b) => b.id === id || b.jobId === id),
+    [bookings, id]
   );
+
+  const job = useMemo(() => {
+    const staticMatch = ARTISAN_JOB_REQUESTS.find((j) => j.id === id);
+    if (staticMatch) return staticMatch;
+
+    if (linkedBooking) {
+      const base = ARTISAN_JOB_REQUESTS[0];
+      return {
+        ...base,
+        id: linkedBooking.id,
+        title: linkedBooking.service,
+        serviceType: linkedBooking.artisanTrade || "Home Service",
+        budget: linkedBooking.price,
+        budgetNumeric: linkedBooking.priceNumeric,
+        distance: linkedBooking.distance || "2.0 km",
+        postedAgo: linkedBooking.dateTime,
+        description:
+          linkedBooking.notes ||
+          `Scheduled ${linkedBooking.service} at ${linkedBooking.address}.`,
+        image: linkedBooking.jobImage,
+        detailImage: linkedBooking.jobImage,
+        client: {
+          ...base.client,
+          name: linkedBooking.clientName,
+        },
+      };
+    }
+
+    return ARTISAN_JOB_REQUESTS[0];
+  }, [id, linkedBooking]);
 
   const matchedArtisan = useMemo(() => {
-    if (job.title.toLowerCase().includes("fan") || job.title.toLowerCase().includes("wiring")) {
-      return ARTISANS[1];
+    const pool = artisans.length > 0 ? artisans : ARTISANS;
+    if (linkedBooking) {
+      const byBooking = pool.find(
+        (a) =>
+          a.id === linkedBooking.artisanId ||
+          a.name === linkedBooking.artisanName
+      );
+      if (byBooking) return byBooking;
+    }
+    if (
+      job.title.toLowerCase().includes("fan") ||
+      job.title.toLowerCase().includes("wiring")
+    ) {
+      return pool[1] ?? ARTISANS[1];
     }
     if (job.title.toLowerCase().includes("tile")) {
-      return ARTISANS[2];
+      return pool[2] ?? ARTISANS[2];
     }
-    return ARTISANS[0];
-  }, [job.title]);
-
-  const linkedBooking = useMemo(
-    () => bookings.find((b) => b.jobId === job.id),
-    [bookings, job.id]
-  );
+    return pool[0] ?? ARTISANS[0];
+  }, [artisans, job.title, linkedBooking]);
 
   const gallery = useMemo(
     () => [
@@ -756,6 +795,44 @@ export default function JobDetailScreen() {
                       icon: "shield-checkmark-outline",
                       onPress: () => setShowSafetyModal(true),
                     },
+                    ...(linkedBooking && linkedBooking.isLiveApi
+                      ? [
+                          {
+                            id: "dispute",
+                            label: "Open Escrow Dispute",
+                            subtitle: "Escalate to Trust & Safety",
+                            icon: "shield-outline" as const,
+                            onPress: () =>
+                              router.push(
+                                `/(tabs)/support?tab=disputes&bookingId=${encodeURIComponent(
+                                  linkedBooking.id
+                                )}` as any
+                              ),
+                          },
+                        ]
+                      : []),
+                    ...(linkedBooking && linkedBooking.tab === "Upcoming"
+                      ? [
+                          {
+                            id: "cancel",
+                            label: "Cancel Booking",
+                            subtitle: "Cancel this live appointment",
+                            icon: "close-circle-outline" as const,
+                            onPress: () => {
+                              cancelBooking(
+                                linkedBooking.id,
+                                "Cancelled by customer from booking details"
+                              );
+                              showIsland({
+                                title: "Booking Cancelled",
+                                subtitle: linkedBooking.service,
+                                tone: "warning",
+                              });
+                              router.replace("/(tabs)/jobs");
+                            },
+                          },
+                        ]
+                      : []),
                   ]
             }
           />

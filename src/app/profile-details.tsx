@@ -1,11 +1,12 @@
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useFocusEffect, useRouter } from "expo-router";
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   Image,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -14,17 +15,44 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import Toast from "react-native-toast-message";
 import { GlossyBackdrop, GlossyButton } from "../components/motion";
 import { images } from "../constants/images";
+import { colors, shadows } from "../constants/theme";
 import { useMarketplace } from "../context/MarketplaceContext";
+import { useArtisanMe, useUpdateArtisanMeMutation } from "../hooks/useArtisans";
 import { useUpdateMeMutation } from "../hooks/useAuth";
+import {
+  artisanProfileUpdateSchema,
+  extractZodErrors,
+} from "../lib/validators/auth";
 import { useDynamicIsland } from "../motion/DynamicIslandContext";
+
+type ProfileFieldKey =
+  | "name"
+  | "trade"
+  | "hourlyRateNumeric"
+  | "about"
+  | "bankName"
+  | "bankAccountNumber"
+  | "bankAccountName";
 
 export default function ProfileDetailsScreen() {
   const router = useRouter();
   const { showIsland } = useDynamicIsland();
-  const { isAuthenticated, authUser, role: activeRole } = useMarketplace();
+  const {
+    isAuthenticated,
+    authUser,
+    artisanProfile: contextArtisan,
+    role: activeRole,
+  } = useMarketplace();
   const updateMeMutation = useUpdateMeMutation();
+  const updateArtisanMeMutation = useUpdateArtisanMeMutation();
+
+  const isArtisanAccount =
+    authUser?.role === "artisan" || (!authUser && activeRole === "artisan");
+  const artisanMeQuery = useArtisanMe(isAuthenticated && isArtisanAccount);
+  const artisan = artisanMeQuery.data ?? contextArtisan;
 
   const [fullName, setFullName] = useState(authUser?.name || "Elijah A.");
   const [email, setEmail] = useState(authUser?.email || "elijah@example.com");
@@ -34,7 +62,26 @@ export default function ProfileDetailsScreen() {
   const [address, setAddress] = useState(
     authUser?.address || authUser?.city || "12 Freedom Street, Abuja"
   );
-  const [role, setRole] = useState<"customer" | "artisan">(activeRole);
+  const [role, setRole] = useState<"customer" | "artisan">(
+    isArtisanAccount ? "artisan" : "customer"
+  );
+
+  // Artisan-specific fields synced with GET/PATCH /v1/artisans/me
+  const [trade, setTrade] = useState(artisan?.trade || "");
+  const [hourlyRate, setHourlyRate] = useState(
+    artisan?.hourlyRateNumeric ? String(artisan.hourlyRateNumeric) : "15000"
+  );
+  const [about, setAbout] = useState(artisan?.about || "");
+  const [bankName, setBankName] = useState(artisan?.bankName || "");
+  const [bankAccountNumber, setBankAccountNumber] = useState(
+    artisan?.bankAccountNumber || ""
+  );
+  const [bankAccountName, setBankAccountName] = useState(
+    artisan?.bankAccountName || authUser?.name || ""
+  );
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<Record<ProfileFieldKey, string>>
+  >({});
 
   useFocusEffect(
     useCallback(() => {
@@ -72,14 +119,73 @@ export default function ProfileDetailsScreen() {
     }, [authUser])
   );
 
+  useEffect(() => {
+    if (!artisan) return;
+    if (artisan.trade) setTrade(artisan.trade);
+    if (artisan.hourlyRateNumeric) {
+      setHourlyRate(String(artisan.hourlyRateNumeric));
+    }
+    if (artisan.about) setAbout(artisan.about);
+    if (artisan.bankName) setBankName(artisan.bankName);
+    if (artisan.bankAccountNumber) {
+      setBankAccountNumber(artisan.bankAccountNumber);
+    }
+    if (artisan.bankAccountName) setBankAccountName(artisan.bankAccountName);
+  }, [artisan]);
+
+  const clearError = (key: ProfileFieldKey) => {
+    if (fieldErrors[key]) {
+      setFieldErrors((prev) => ({ ...prev, [key]: undefined }));
+    }
+  };
+
+  const isSaving =
+    updateMeMutation.isPending || updateArtisanMeMutation.isPending;
+
   const handleSaveChanges = async () => {
     const cleanName = fullName.trim();
     const cleanAddress = address.trim();
+    const cityPart = cleanAddress.split(",").slice(-1)[0]?.trim() || undefined;
     const formattedPhone = phoneNumber.trim()
       ? phoneNumber.trim().startsWith("+")
         ? phoneNumber.trim()
         : `+234${phoneNumber.trim().replace(/^0/, "")}`
       : undefined;
+
+    if (role === "artisan") {
+      const parsed = artisanProfileUpdateSchema.safeParse({
+        name: cleanName,
+        trade,
+        hourlyRateNumeric: hourlyRate.replace(/[^\d]/g, ""),
+        about,
+        bankName,
+        bankAccountNumber: bankAccountNumber.replace(/\D/g, ""),
+        bankAccountName,
+      });
+
+      if (!parsed.success) {
+        const { fieldErrors: nextErrors, firstMessage } =
+          extractZodErrors<ProfileFieldKey>(parsed.error);
+        setFieldErrors(nextErrors);
+        Toast.show({
+          type: "error",
+          text1: "Check Your Profile Details",
+          text2: firstMessage,
+        });
+        return;
+      }
+      setFieldErrors({});
+    } else if (cleanName.length < 2) {
+      setFieldErrors({ name: "Full name must be at least 2 characters" });
+      Toast.show({
+        type: "error",
+        text1: "Invalid Name",
+        text2: "Full name must be at least 2 characters.",
+      });
+      return;
+    } else {
+      setFieldErrors({});
+    }
 
     try {
       if (isAuthenticated) {
@@ -87,8 +193,27 @@ export default function ProfileDetailsScreen() {
           name: cleanName || undefined,
           phone: formattedPhone,
           address: cleanAddress || undefined,
-          city: cleanAddress.split(",").slice(-1)[0]?.trim() || undefined,
+          city: cityPart,
         });
+
+        if (role === "artisan") {
+          const cleanNuban = bankAccountNumber.replace(/\D/g, "");
+          await updateArtisanMeMutation.mutateAsync({
+            trade: trade.trim() || undefined,
+            hourlyRateNumeric:
+              Number(hourlyRate.replace(/[^\d]/g, "")) || undefined,
+            about: about.trim() || undefined,
+            city: cityPart,
+            address: cleanAddress || undefined,
+            ...(bankName.trim() ? { bankName: bankName.trim() } : {}),
+            ...(cleanNuban.length === 10
+              ? { bankAccountNumber: cleanNuban }
+              : {}),
+            ...(bankAccountName.trim()
+              ? { bankAccountName: bankAccountName.trim() }
+              : {}),
+          });
+        }
       }
 
       const raw = await AsyncStorage.getItem("skilled4u_user_draft");
@@ -103,6 +228,15 @@ export default function ProfileDetailsScreen() {
           address: cleanAddress,
         })
       );
+
+      Toast.show({
+        type: "success",
+        text1: "Profile Saved!",
+        text2:
+          role === "artisan"
+            ? "Your artisan profile & payout details have been synced."
+            : "Your profile details have been updated.",
+      });
       showIsland({
         title: "Profile Saved!",
         subtitle: "Your details have been synced",
@@ -110,13 +244,22 @@ export default function ProfileDetailsScreen() {
       });
       router.back();
     } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Could not save profile";
+      Toast.show({
+        type: "error",
+        text1: "Update Failed",
+        text2: msg,
+      });
       showIsland({
         title: "Update Failed",
-        subtitle: err instanceof Error ? err.message : "Could not save profile",
+        subtitle: msg,
         tone: "warning",
       });
     }
   };
+
+  const kycStatus = artisan?.kycStatus || "pending";
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
@@ -176,7 +319,57 @@ export default function ProfileDetailsScreen() {
             </View>
           </View>
 
-          {/* Form Fields */}
+          {/* Artisan KYC Status Shortcut */}
+          {role === "artisan" ? (
+            <Pressable
+              onPress={() => router.push("/artisan-kyc" as any)}
+              style={styles.kycShortcutCard}
+            >
+              <View className="flex-row items-center flex-1 mr-2">
+                <View style={styles.kycIconWrap}>
+                  <Ionicons
+                    name={
+                      kycStatus === "verified"
+                        ? "shield-checkmark"
+                        : kycStatus === "rejected"
+                          ? "alert-circle"
+                          : "document-text-outline"
+                    }
+                    size={20}
+                    color={
+                      kycStatus === "verified"
+                        ? "#059669"
+                        : kycStatus === "rejected"
+                          ? "#DC2626"
+                          : colors.brand.royal
+                    }
+                  />
+                </View>
+                <View className="flex-1">
+                  <Text style={styles.kycTitle}>
+                    KYC Status:{" "}
+                    {kycStatus === "verified"
+                      ? "Verified"
+                      : kycStatus === "rejected"
+                        ? "Action Required"
+                        : "Pending Verification"}
+                  </Text>
+                  <Text style={styles.kycSub} numberOfLines={1}>
+                    {artisan?.ninMasked
+                      ? `NIN: ${artisan.ninMasked} • Tap to view or update`
+                      : "Tap to submit your NIN, selfie & ID"}
+                  </Text>
+                </View>
+              </View>
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color={colors.brand.slate}
+              />
+            </Pressable>
+          ) : null}
+
+          {/* Core Account Fields */}
           <View className="mb-4">
             <Text
               className="text-[13.5px] text-[#003B73] mb-1.5"
@@ -184,16 +377,28 @@ export default function ProfileDetailsScreen() {
             >
               Full Name
             </Text>
-            <View className="bg-white border border-[#DCEFFB] rounded-2xl px-4 h-12 justify-center">
+            <View
+              className={`border rounded-2xl px-4 h-12 justify-center ${
+                fieldErrors.name
+                  ? "border-[#DC2626] bg-[#FEF2F2]"
+                  : "border-[#DCEFFB] bg-white"
+              }`}
+            >
               <TextInput
                 value={fullName}
-                onChangeText={setFullName}
+                onChangeText={(val) => {
+                  setFullName(val);
+                  clearError("name");
+                }}
                 placeholder="e.g. Emeka Okafor"
                 placeholderTextColor="#8AA8C4"
                 className="text-[14px] text-[#003B73]"
                 style={{ fontFamily: "Poppins-Regular" }}
               />
             </View>
+            {fieldErrors.name ? (
+              <Text style={styles.errorText}>{fieldErrors.name}</Text>
+            ) : null}
           </View>
 
           <View className="mb-4">
@@ -203,18 +408,17 @@ export default function ProfileDetailsScreen() {
             >
               Email Address
             </Text>
-            <View className="bg-white border border-[#DCEFFB] rounded-2xl px-4 h-12 justify-center">
+            <View className="bg-[#F3F8FF] border border-[#DCEFFB] rounded-2xl px-4 h-12 justify-center">
               <TextInput
                 value={email}
-                onChangeText={setEmail}
-                keyboardType="email-address"
-                autoCapitalize="none"
-                placeholder="e.g. emeka@example.com"
-                placeholderTextColor="#8AA8C4"
-                className="text-[14px] text-[#003B73]"
+                editable={false}
+                className="text-[14px] text-[#5B7C99]"
                 style={{ fontFamily: "Poppins-Regular" }}
               />
             </View>
+            <Text style={styles.helperText}>
+              Email is bound to your Skilled4U account and cannot be edited here.
+            </Text>
           </View>
 
           <View className="mb-4">
@@ -247,7 +451,7 @@ export default function ProfileDetailsScreen() {
             </View>
           </View>
 
-          <View className="mb-6">
+          <View className="mb-5">
             <Text
               className="text-[13.5px] text-[#003B73] mb-1.5"
               style={{ fontFamily: "Poppins-SemiBold" }}
@@ -266,12 +470,175 @@ export default function ProfileDetailsScreen() {
             </View>
           </View>
 
+          {/* Artisan Trade, Rate, Bio & Payout Bank Details */}
+          {role === "artisan" ? (
+            <View style={styles.artisanSectionCard}>
+              <Text style={styles.sectionHeading}>
+                Artisan Trade & Payout Details
+              </Text>
+
+              <View className="mb-4">
+                <Text style={styles.label}>Primary Trade</Text>
+                <View
+                  className={`border rounded-2xl px-4 h-12 justify-center ${
+                    fieldErrors.trade
+                      ? "border-[#DC2626] bg-[#FEF2F2]"
+                      : "border-[#DCEFFB] bg-[#F8FBFF]"
+                  }`}
+                >
+                  <TextInput
+                    value={trade}
+                    onChangeText={(val) => {
+                      setTrade(val);
+                      clearError("trade");
+                    }}
+                    placeholder="e.g. Master Plumber, AC Technician"
+                    placeholderTextColor="#8AA8C4"
+                    className="text-[14px] text-[#003B73]"
+                    style={{ fontFamily: "Poppins-Regular" }}
+                  />
+                </View>
+                {fieldErrors.trade ? (
+                  <Text style={styles.errorText}>{fieldErrors.trade}</Text>
+                ) : null}
+              </View>
+
+              <View className="mb-4">
+                <Text style={styles.label}>Starting Rate (₦)</Text>
+                <View
+                  className={`border rounded-2xl px-4 h-12 justify-center ${
+                    fieldErrors.hourlyRateNumeric
+                      ? "border-[#DC2626] bg-[#FEF2F2]"
+                      : "border-[#DCEFFB] bg-[#F8FBFF]"
+                  }`}
+                >
+                  <TextInput
+                    value={hourlyRate}
+                    onChangeText={(val) => {
+                      setHourlyRate(val.replace(/[^\d]/g, ""));
+                      clearError("hourlyRateNumeric");
+                    }}
+                    keyboardType="number-pad"
+                    placeholder="e.g. 15000"
+                    placeholderTextColor="#8AA8C4"
+                    className="text-[14px] text-[#003B73]"
+                    style={{ fontFamily: "Poppins-Regular" }}
+                  />
+                </View>
+                {fieldErrors.hourlyRateNumeric ? (
+                  <Text style={styles.errorText}>
+                    {fieldErrors.hourlyRateNumeric}
+                  </Text>
+                ) : null}
+              </View>
+
+              <View className="mb-4">
+                <Text style={styles.label}>Professional Bio</Text>
+                <View
+                  className={`border rounded-2xl px-4 py-3 ${
+                    fieldErrors.about
+                      ? "border-[#DC2626] bg-[#FEF2F2]"
+                      : "border-[#DCEFFB] bg-[#F8FBFF]"
+                  }`}
+                >
+                  <TextInput
+                    value={about}
+                    onChangeText={(val) => {
+                      setAbout(val);
+                      clearError("about");
+                    }}
+                    multiline
+                    numberOfLines={3}
+                    textAlignVertical="top"
+                    placeholder="Describe your craft, certifications, and years of experience..."
+                    placeholderTextColor="#8AA8C4"
+                    className="text-[13.5px] text-[#003B73] min-h-16"
+                    style={{ fontFamily: "Poppins-Regular" }}
+                  />
+                </View>
+                {fieldErrors.about ? (
+                  <Text style={styles.errorText}>{fieldErrors.about}</Text>
+                ) : null}
+              </View>
+
+              <View className="mb-4">
+                <Text style={styles.label}>Settlement Bank</Text>
+                <View
+                  className={`border rounded-2xl px-4 h-12 justify-center ${
+                    fieldErrors.bankName
+                      ? "border-[#DC2626] bg-[#FEF2F2]"
+                      : "border-[#DCEFFB] bg-[#F8FBFF]"
+                  }`}
+                >
+                  <TextInput
+                    value={bankName}
+                    onChangeText={(val) => {
+                      setBankName(val);
+                      clearError("bankName");
+                    }}
+                    placeholder="e.g. GTBank, Access Bank, OPay"
+                    placeholderTextColor="#8AA8C4"
+                    className="text-[14px] text-[#003B73]"
+                    style={{ fontFamily: "Poppins-Regular" }}
+                  />
+                </View>
+                {fieldErrors.bankName ? (
+                  <Text style={styles.errorText}>{fieldErrors.bankName}</Text>
+                ) : null}
+              </View>
+
+              <View className="mb-4">
+                <Text style={styles.label}>10-Digit NUBAN Account Number</Text>
+                <View
+                  className={`border rounded-2xl px-4 h-12 justify-center ${
+                    fieldErrors.bankAccountNumber
+                      ? "border-[#DC2626] bg-[#FEF2F2]"
+                      : "border-[#DCEFFB] bg-[#F8FBFF]"
+                  }`}
+                >
+                  <TextInput
+                    value={bankAccountNumber}
+                    onChangeText={(val) => {
+                      setBankAccountNumber(val.replace(/\D/g, "").slice(0, 10));
+                      clearError("bankAccountNumber");
+                    }}
+                    keyboardType="number-pad"
+                    maxLength={10}
+                    placeholder="e.g. 0123456789"
+                    placeholderTextColor="#8AA8C4"
+                    className="text-[14px] text-[#003B73]"
+                    style={{ fontFamily: "Poppins-Regular" }}
+                  />
+                </View>
+                {fieldErrors.bankAccountNumber ? (
+                  <Text style={styles.errorText}>
+                    {fieldErrors.bankAccountNumber}
+                  </Text>
+                ) : null}
+              </View>
+
+              <View>
+                <Text style={styles.label}>Bank Account Name</Text>
+                <View className="bg-[#F8FBFF] border border-[#DCEFFB] rounded-2xl px-4 h-12 justify-center">
+                  <TextInput
+                    value={bankAccountName}
+                    onChangeText={setBankAccountName}
+                    placeholder="Name on your settlement bank account"
+                    placeholderTextColor="#8AA8C4"
+                    className="text-[14px] text-[#003B73]"
+                    style={{ fontFamily: "Poppins-Regular" }}
+                  />
+                </View>
+              </View>
+            </View>
+          ) : null}
+
           <GlossyButton
             title="Save Changes"
             variant="blue"
             rightIcon="checkmark"
             onPress={handleSaveChanges}
-            loading={updateMeMutation.isPending}
+            loading={isSaving}
           />
         </ScrollView>
       </KeyboardAvoidingView>
@@ -286,6 +653,72 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: 20,
-    paddingBottom: 36,
+    paddingBottom: 40,
+  },
+  kycShortcutCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: "rgba(255,255,255,0.96)",
+    borderRadius: 20,
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorder,
+    padding: 14,
+    marginBottom: 18,
+    ...shadows.card,
+  },
+  kycIconWrap: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    backgroundColor: colors.brand.iceTint,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 12,
+  },
+  kycTitle: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 13.5,
+    color: colors.brand.ink,
+  },
+  kycSub: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 11.5,
+    color: colors.brand.slate,
+  },
+  artisanSectionCard: {
+    backgroundColor: "rgba(255,255,255,0.96)",
+    borderRadius: 24,
+    borderWidth: 1.5,
+    borderColor: "#FFFFFF",
+    padding: 16,
+    marginBottom: 20,
+    ...shadows.card,
+  },
+  sectionHeading: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 15,
+    color: colors.brand.ink,
+    marginBottom: 14,
+  },
+  label: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 13,
+    color: "#003B73",
+    marginBottom: 6,
+  },
+  helperText: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 11.5,
+    color: colors.brand.muted,
+    marginTop: 4,
+    marginLeft: 4,
+  },
+  errorText: {
+    fontFamily: "Poppins-Medium",
+    fontSize: 12,
+    color: "#DC2626",
+    marginTop: 4,
+    marginLeft: 4,
   },
 });

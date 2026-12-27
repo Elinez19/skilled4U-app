@@ -95,6 +95,7 @@ export function CustomerHomeView({
 }: CustomerHomeViewProps) {
   const { showIsland } = useDynamicIsland();
   const {
+    categories,
     artisans,
     activeBooking,
     customerBalance,
@@ -157,13 +158,20 @@ export function CustomerHomeView({
 
   const filteredArtisans = useMemo(() => {
     const sourceList = artisans.length > 0 ? artisans : ARTISANS;
+    const activeCat = categories.find((c) => c.id === selectedServiceFilter);
+    const activeKeyword = (
+      activeCat?.title.split(/[\s/]+/)[0] || selectedServiceFilter
+    ).toLowerCase();
+
     return sourceList.filter((artisan) => {
       const numericRate =
         parseInt(artisan.hourlyRate.replace(/[^0-9]/g, ""), 10) || 15000;
       const matchesCategory =
         selectedServiceFilter === "all" ||
+        artisan.categoryId === selectedServiceFilter ||
         artisan.serviceKey === selectedServiceFilter ||
-        artisan.trade.toLowerCase().includes(selectedServiceFilter.toLowerCase());
+        artisan.serviceKey.includes(activeKeyword) ||
+        artisan.trade.toLowerCase().includes(activeKeyword);
       const matchesSearch =
         !searchQuery.trim() ||
         artisan.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -175,7 +183,7 @@ export function CustomerHomeView({
       const matchesRating = artisan.rating >= filters.minRating;
       return matchesCategory && matchesSearch && matchesBudget && matchesRating;
     });
-  }, [artisans, filters.maxBudget, filters.minRating, searchQuery, selectedServiceFilter]);
+  }, [artisans, categories, filters.maxBudget, filters.minRating, searchQuery, selectedServiceFilter]);
 
   const displayedArtisans =
     filteredArtisans.length > 0
@@ -457,7 +465,10 @@ export function CustomerHomeView({
               </Text>
             </Pressable>
 
-            {CUSTOMER_ONBOARDING_SERVICES.slice(0, 6).map((svc) => {
+            {(categories.length > 0
+              ? categories.slice(0, 8)
+              : CUSTOMER_ONBOARDING_SERVICES.slice(0, 6)
+            ).map((svc) => {
               const active = selectedServiceFilter === svc.id;
               const label = svc.title.replace("\n", " ");
               return (

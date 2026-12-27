@@ -824,8 +824,16 @@ export default function ProfileSetupScreen() {
                 </Text>
 
                 <GlossyButton
-                  title="Go to Dashboard"
+                  title="Verify Identity (KYC)"
                   variant="blue"
+                  rightIcon="shield-checkmark-outline"
+                  onPress={() => router.replace("/artisan-kyc" as any)}
+                  style={{ marginBottom: 12 }}
+                />
+
+                <GlossyButton
+                  title="Go to Dashboard"
+                  variant="whiteBlue"
                   rightIcon="arrow-forward"
                   onPress={handleArtisanNext}
                   style={{ marginBottom: 20 }}

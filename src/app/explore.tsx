@@ -45,7 +45,7 @@ const PIN_POSITIONS = [
 export default function ExploreRadarScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { artisans } = useMarketplace();
+  const { categories, artisans } = useMarketplace();
   const { isArtisanSaved, toggleSavedArtisan } = useSavedItems();
 
   const [coords, setCoords] = useState({ lat: 9.0765, lon: 7.4765 });
@@ -55,13 +55,33 @@ export default function ExploreRadarScreen() {
   const [filters, setFilters] = useState<SmartFilterState>(DEFAULT_SMART_FILTERS);
   const [showFilterModal, setShowFilterModal] = useState(false);
 
+  const tradeFilterOptions = useMemo(() => {
+    if (categories.length > 0) {
+      return [
+        { id: "all", label: "All Pros" },
+        ...categories.map((cat) => ({
+          id: cat.id,
+          label: cat.title.replace(" Services", ""),
+        })),
+      ];
+    }
+    return TRADE_FILTERS;
+  }, [categories]);
+
   const visibleArtisans = useMemo(() => {
     const pool = artisans.length > 0 ? artisans : ARTISANS;
+    const activeCat = categories.find((c) => c.id === selectedTrade);
+    const activeKeyword = (
+      activeCat?.title.split(/[\s/]+/)[0] || selectedTrade
+    ).toLowerCase();
+
     const res = pool.filter((a) => {
       const matchesTrade =
         selectedTrade === "all" ||
+        a.categoryId === selectedTrade ||
         a.serviceKey === selectedTrade ||
-        a.trade.toLowerCase().includes(selectedTrade.toLowerCase());
+        a.serviceKey.includes(activeKeyword) ||
+        a.trade.toLowerCase().includes(activeKeyword);
       const matchesSearch =
         !searchQuery.trim() ||
         a.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -69,7 +89,7 @@ export default function ExploreRadarScreen() {
       return matchesTrade && matchesSearch;
     });
     return res.length > 0 ? res : pool;
-  }, [artisans, searchQuery, selectedTrade]);
+  }, [artisans, categories, searchQuery, selectedTrade]);
 
   return (
     <View style={styles.root}>
@@ -174,7 +194,7 @@ export default function ExploreRadarScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.tradeRow}
         >
-          {TRADE_FILTERS.map((t) => {
+          {tradeFilterOptions.map((t) => {
             const active = selectedTrade === t.id;
             return (
               <Pressable
