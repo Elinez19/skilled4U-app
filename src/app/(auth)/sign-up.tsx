@@ -5,6 +5,7 @@ import {
   useGoogleOAuth,
   useRegisterMutation,
 } from "@/hooks/useAuth";
+import { extractZodErrors, signUpSchema } from "@/lib/validators/auth";
 import { useDynamicIsland } from "@/motion/DynamicIslandContext";
 import { triggerSelectionHaptic } from "@/motion/haptics";
 import { Ionicons } from "@expo/vector-icons";
@@ -24,6 +25,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import Toast from "react-native-toast-message";
 import { InputField } from "../../components/InputField";
 import { ModalSelector } from "../../components/ModalSelector";
 import { OAuthButton } from "../../components/OAuthButton";
@@ -52,6 +54,12 @@ export default function SignUpScreen() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showCountryModal, setShowCountryModal] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<{
+    fullName?: string;
+    email?: string;
+    phoneNumber?: string;
+    password?: string;
+  }>({});
 
   const registerMutation = useRegisterMutation();
   const googleOAuth = useGoogleOAuth();
@@ -60,8 +68,20 @@ export default function SignUpScreen() {
   const handleGoogleSignUp = async () => {
     try {
       const result = await googleOAuth.mutateAsync({ role });
-      if (result.cancelled || !result.session) return;
+      if (result.cancelled || !result.session) {
+        Toast.show({
+          type: "info",
+          text1: "Google Sign-Up Cancelled",
+          text2: "You closed the Google sign-in window.",
+        });
+        return;
+      }
 
+      Toast.show({
+        type: "success",
+        text1: "Welcome to Skilled4U!",
+        text2: `Signed in as ${result.session.user.name}`,
+      });
       showIsland({
         title: "Welcome to Skilled4U!",
         subtitle: `Signed in as ${result.session.user.name}`,
@@ -69,43 +89,61 @@ export default function SignUpScreen() {
       });
       router.replace(resolvePostAuthRoute(result.session) as any);
     } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Could not sign up with Google";
+      Toast.show({
+        type: "error",
+        text1: "Google Sign-Up Failed",
+        text2: message,
+      });
       showIsland({
         title: "Google Sign-Up Failed",
-        subtitle: err instanceof Error ? err.message : "Please try again",
+        subtitle: message,
         tone: "warning",
       });
     }
   };
 
   const handleSignUp = async () => {
-    if (!fullName.trim() || !email.trim() || !password.trim()) {
+    const parsed = signUpSchema.safeParse({
+      fullName,
+      email,
+      phoneNumber,
+      password,
+    });
+
+    if (!parsed.success) {
+      const { fieldErrors: nextErrors, firstMessage } = extractZodErrors<
+        "fullName" | "email" | "phoneNumber" | "password"
+      >(parsed.error);
+      setFieldErrors(nextErrors);
+      Toast.show({
+        type: "error",
+        text1: "Check Your Details",
+        text2: firstMessage,
+      });
       showIsland({
-        title: "Required Fields",
-        subtitle: "Enter your name, email & password",
+        title: "Check Your Details",
+        subtitle: firstMessage,
         tone: "warning",
       });
       return;
     }
 
-    if (password.length < 8) {
-      showIsland({
-        title: "Password Too Short",
-        subtitle: "Password must be at least 8 characters",
-        tone: "warning",
-      });
-      return;
-    }
-
-    const cleanName = fullName.trim();
-    const cleanEmail = email.trim().toLowerCase();
-    const cleanPhone = phoneNumber.trim();
+    setFieldErrors({});
+    const {
+      fullName: cleanName,
+      email: cleanEmail,
+      phoneNumber: cleanPhone,
+      password: validPassword,
+    } = parsed.data;
     const formattedPhone = cleanPhone ? `${phoneCode}${cleanPhone}` : undefined;
 
     try {
       await registerMutation.mutateAsync({
         name: cleanName,
         email: cleanEmail,
-        password,
+        password: validPassword,
         role: role === "artisan" ? "artisan" : "client",
         phone: formattedPhone,
       });
@@ -128,6 +166,11 @@ export default function SignUpScreen() {
         phoneCode
       )}&phoneNumber=${encodeURIComponent(cleanPhone)}`;
 
+      Toast.show({
+        type: "success",
+        text1: "Account Created!",
+        text2: "Enter the 6-digit verification code sent to your email.",
+      });
       showIsland({
         title: "Check Your Email",
         subtitle: "Enter the 6-digit verification code we just sent",
@@ -136,10 +179,16 @@ export default function SignUpScreen() {
 
       router.replace(nextUrl as any);
     } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Could not create your account";
+      Toast.show({
+        type: "error",
+        text1: "Registration Failed",
+        text2: message,
+      });
       showIsland({
         title: "Registration Failed",
-        subtitle:
-          err instanceof Error ? err.message : "Could not create your account",
+        subtitle: message,
         tone: "warning",
       });
     }
@@ -160,18 +209,16 @@ export default function SignUpScreen() {
         >
           {/* Top Navigation & Brand Header */}
           <View className="flex-row items-center justify-between mb-5 pt-2">
-            <Pressable
-              onPress={() => {
-                if (router.canGoBack()) {
-                  router.back();
-                } else {
-                  router.replace("/");
-                }
-              }}
-              style={styles.backCircle}
-            >
-              <Ionicons name="chevron-back" size={20} color={colors.brand.ink} />
-            </Pressable>
+            {router.canGoBack() ? (
+              <Pressable
+                onPress={() => router.back()}
+                style={styles.backCircle}
+              >
+                <Ionicons name="chevron-back" size={20} color={colors.brand.ink} />
+              </Pressable>
+            ) : (
+              <View className="w-10" />
+            )}
 
             <View className="flex-row items-center">
               <Image
@@ -245,7 +292,13 @@ export default function SignUpScreen() {
               label="Full Name"
               placeholder="e.g. Elijah Ndenwa"
               value={fullName}
-              onChangeText={setFullName}
+              onChangeText={(val) => {
+                setFullName(val);
+                if (fieldErrors.fullName) {
+                  setFieldErrors((prev) => ({ ...prev, fullName: undefined }));
+                }
+              }}
+              error={fieldErrors.fullName}
               autoCapitalize="words"
               leftIcon="person-outline"
             />
@@ -254,7 +307,13 @@ export default function SignUpScreen() {
               label="Email Address"
               placeholder="e.g. elijah@example.com"
               value={email}
-              onChangeText={setEmail}
+              onChangeText={(val) => {
+                setEmail(val);
+                if (fieldErrors.email) {
+                  setFieldErrors((prev) => ({ ...prev, email: undefined }));
+                }
+              }}
+              error={fieldErrors.email}
               keyboardType="email-address"
               autoCapitalize="none"
               leftIcon="mail-outline"
@@ -286,19 +345,41 @@ export default function SignUpScreen() {
                   <InputField
                     placeholder="812 345 6789"
                     value={phoneNumber}
-                    onChangeText={setPhoneNumber}
+                    onChangeText={(val) => {
+                      setPhoneNumber(val);
+                      if (fieldErrors.phoneNumber) {
+                        setFieldErrors((prev) => ({
+                          ...prev,
+                          phoneNumber: undefined,
+                        }));
+                      }
+                    }}
                     keyboardType="phone-pad"
                     className="mb-0"
                   />
                 </View>
               </View>
+              {fieldErrors.phoneNumber ? (
+                <Text
+                  className="text-[12px] text-[#DC2626] mt-1 ml-1"
+                  style={{ fontFamily: "Poppins-Medium" }}
+                >
+                  {fieldErrors.phoneNumber}
+                </Text>
+              ) : null}
             </View>
 
             <InputField
               label="Password"
-              placeholder="Create a password"
+              placeholder="Create a password (min 8 chars)"
               value={password}
-              onChangeText={setPassword}
+              onChangeText={(val) => {
+                setPassword(val);
+                if (fieldErrors.password) {
+                  setFieldErrors((prev) => ({ ...prev, password: undefined }));
+                }
+              }}
+              error={fieldErrors.password}
               secureTextEntry
               leftIcon="lock-closed-outline"
             />

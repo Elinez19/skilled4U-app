@@ -14,6 +14,7 @@ import {
 } from "@/api/auth.api";
 import { queryKeys } from "@/api/queryKeys";
 import { getStoredSessionToken } from "@/lib/apiClient";
+import { markUserHasAuthenticated } from "@/lib/authHistory";
 import type { AuthSessionResponse, MobileRole } from "@/types/api";
 
 WebBrowser.maybeCompleteAuthSession();
@@ -63,7 +64,11 @@ export function useAuthSession(enabled = true) {
     queryFn: async (): Promise<AuthSessionResponse | null> => {
       const token = await getStoredSessionToken();
       if (!token) return null;
-      return authApi.getMe();
+      const session = await authApi.getMe();
+      if (session?.user) {
+        void markUserHasAuthenticated(toMobileRole(session.user.role));
+      }
+      return session;
     },
   });
 }
@@ -74,6 +79,9 @@ export function useLoginMutation() {
     mutationFn: (payload: LoginPayload) => authApi.login(payload),
     onSuccess: (data) => {
       queryClient.setQueryData(queryKeys.auth.me(), data);
+      if (data?.user) {
+        void markUserHasAuthenticated(toMobileRole(data.user.role));
+      }
     },
   });
 }
@@ -84,6 +92,9 @@ export function useRegisterMutation() {
     mutationFn: (payload: RegisterPayload) => authApi.register(payload),
     onSuccess: (data) => {
       queryClient.setQueryData(queryKeys.auth.me(), data);
+      if (data?.user) {
+        void markUserHasAuthenticated(toMobileRole(data.user.role));
+      }
     },
   });
 }
@@ -96,6 +107,7 @@ export function useVerifyOtpMutation() {
       if (variables.action === "verify-email" || variables.action === "sign-in") {
         queryClient.invalidateQueries({ queryKey: queryKeys.auth.me() });
         if (data.user) {
+          void markUserHasAuthenticated(toMobileRole(data.user.role));
           queryClient.setQueryData<AuthSessionResponse | null>(
             queryKeys.auth.me(),
             (prev) => ({
@@ -198,6 +210,7 @@ export function useGoogleOAuth() {
 
       const session = await authApi.completeGoogleOAuthSession(token);
       queryClient.setQueryData(queryKeys.auth.me(), session);
+      await markUserHasAuthenticated(toMobileRole(session.user.role));
 
       await AsyncStorage.setItem(
         "skilled4u_user_draft",

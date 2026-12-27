@@ -200,7 +200,7 @@ export default function RootLayout() {
               ) : null}
 
               <LiveAlertModal />
-              <Toast />
+              <Toast topOffset={56} />
             </View>
             </DynamicIslandProvider>
           </MarketplaceProvider>

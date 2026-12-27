@@ -5,10 +5,12 @@ import {
 } from "@/components/motion";
 import { images } from "@/constants/images";
 import { colors } from "@/constants/theme";
+import { resolvePostAuthRoute, useAuthSession } from "@/hooks/useAuth";
+import { getAuthHistory } from "@/lib/authHistory";
 import { playMotionSound } from "@/motion/sounds";
 import { MOTION_CURVES, MOTION_SPRINGS } from "@/motion/tokens";
 import { useRouter } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Dimensions,
   Image,
@@ -51,9 +53,41 @@ const HERO_SLIDES = [
 export default function AppLauncherScreen() {
   const router = useRouter();
   const [heroIndex, setHeroIndex] = useState(0);
+  const { data: session, isLoading: isSessionLoading } = useAuthSession();
+  const [authHistoryReady, setAuthHistoryReady] = useState(false);
+  const [shouldShowLauncher, setShouldShowLauncher] = useState(false);
 
   const heroOpacity = useSharedValue(1);
   const heroScale = useSharedValue(1);
+
+  useEffect(() => {
+    let active = true;
+
+    const evaluateEntry = async () => {
+      if (isSessionLoading) return;
+
+      if (session?.user) {
+        router.replace(resolvePostAuthRoute(session) as any);
+        return;
+      }
+
+      const history = await getAuthHistory();
+      if (!active) return;
+
+      if (history.hasAuthenticated) {
+        router.replace(`/(auth)/sign-in?role=${history.lastRole}` as any);
+        return;
+      }
+
+      setShouldShowLauncher(true);
+      setAuthHistoryReady(true);
+    };
+
+    evaluateEntry();
+    return () => {
+      active = false;
+    };
+  }, [isSessionLoading, router, session]);
 
   const switchSlide = useCallback(
     (nextIndex: number) => {
@@ -85,6 +119,14 @@ export default function AppLauncherScreen() {
   }));
 
   const currentHero = HERO_SLIDES[heroIndex];
+
+  if (!authHistoryReady || !shouldShowLauncher) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <GlossyBackdrop variant="onboarding" />
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safeArea}>

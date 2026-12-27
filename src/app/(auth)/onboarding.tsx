@@ -10,6 +10,8 @@ import {
   CUSTOMER_ONBOARDING_SERVICES,
   OnboardingServiceItem,
 } from "@/data/categories";
+import { resolvePostAuthRoute, useAuthSession } from "@/hooks/useAuth";
+import { getAuthHistory } from "@/lib/authHistory";
 import { triggerLightHaptic, triggerSelectionHaptic } from "@/motion/haptics";
 import { playMotionSound } from "@/motion/sounds";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
@@ -58,6 +60,8 @@ const CUSTOMER_SLIDES = [
 
 export default function OnboardingScreen() {
   const params = useLocalSearchParams<{ role?: string; step?: string }>();
+  const { data: session, isLoading: isSessionLoading } = useAuthSession();
+  const [checkedHistory, setCheckedHistory] = useState(false);
   const [role, setRole] = useState<"customer" | "artisan">(
     params.role === "artisan" ? "artisan" : "customer"
   );
@@ -71,6 +75,33 @@ export default function OnboardingScreen() {
     "plumbing",
   ]);
   const [celebrateTick, setCelebrateTick] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    const guardOnboarding = async () => {
+      if (isSessionLoading) return;
+
+      if (session?.user) {
+        router.replace(resolvePostAuthRoute(session) as any);
+        return;
+      }
+
+      const history = await getAuthHistory();
+      if (!active) return;
+
+      if (history.hasAuthenticated) {
+        router.replace(`/(auth)/sign-in?role=${history.lastRole}` as any);
+        return;
+      }
+
+      setCheckedHistory(true);
+    };
+
+    guardOnboarding();
+    return () => {
+      active = false;
+    };
+  }, [isSessionLoading, session]);
 
   useEffect(() => {
     if (stepIndex === 2) {
@@ -134,6 +165,14 @@ export default function OnboardingScreen() {
     }
     return <Ionicons name={item.iconName as any} size={19} color={iconColor} />;
   };
+
+  if (!checkedHistory) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <GlossyBackdrop variant="onboarding" />
+      </SafeAreaView>
+    );
+  }
 
   // ==========================================================
   // ARTISAN WELCOME (Pure Glossy Gradient + Big Bold Transparent Art)

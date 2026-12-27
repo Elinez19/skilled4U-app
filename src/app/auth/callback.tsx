@@ -2,7 +2,8 @@ import { authApi } from "@/api/auth.api";
 import { queryKeys } from "@/api/queryKeys";
 import { GlossyBackdrop } from "@/components/motion";
 import { colors } from "@/constants/theme";
-import { resolvePostAuthRoute } from "@/hooks/useAuth";
+import { resolvePostAuthRoute, toMobileRole } from "@/hooks/useAuth";
+import { markUserHasAuthenticated } from "@/lib/authHistory";
 import { queryClient } from "@/lib/queryClient";
 import { useDynamicIsland } from "@/motion/DynamicIslandContext";
 import type { AuthSessionResponse } from "@/types/api";
@@ -58,6 +59,7 @@ export default function OAuthCallbackScreen() {
         try {
           const session = await authApi.completeGoogleOAuthSession(params.token);
           queryClient.setQueryData(queryKeys.auth.me(), session);
+          await markUserHasAuthenticated(toMobileRole(session.user.role));
           router.replace(resolvePostAuthRoute(session) as any);
           return;
         } catch (err) {

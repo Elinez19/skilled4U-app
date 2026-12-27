@@ -37,7 +37,7 @@ export function InputField({
         style={[styles.inputShell, isFocused && styles.inputShellFocused]}
         className={`flex-row items-center border rounded-2xl px-4 h-14 ${
           error
-            ? "border-[#083AA8] bg-[#EDF5FF]"
+            ? "border-[#DC2626] bg-[#FEF2F2]"
             : isFocused
               ? "border-[#1664F6] bg-white"
               : "border-[#D8E8FF] bg-white/95"
@@ -76,7 +76,14 @@ export function InputField({
         ) : null}
       </View>
 
-      {error ? <Text className="text-error body-sm mt-1">{error}</Text> : null}
+      {error ? (
+        <Text
+          className="text-[12px] text-[#DC2626] mt-1 ml-1"
+          style={{ fontFamily: "Poppins-Medium" }}
+        >
+          {error}
+        </Text>
+      ) : null}
     </View>
   );
 }
