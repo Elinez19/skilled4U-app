@@ -1,9 +1,11 @@
-import { authApi } from "@/api/auth.api";
 import { queryKeys } from "@/api/queryKeys";
 import { GlossyBackdrop } from "@/components/motion";
 import { colors } from "@/constants/theme";
-import { resolvePostAuthRoute, toMobileRole } from "@/hooks/useAuth";
-import { markUserHasAuthenticated } from "@/lib/authHistory";
+import {
+  finalizeGoogleOAuthToken,
+  formatGoogleOAuthError,
+  resolvePostAuthRoute,
+} from "@/hooks/useAuth";
 import { queryClient } from "@/lib/queryClient";
 import { useDynamicIsland } from "@/motion/DynamicIslandContext";
 import type { AuthSessionResponse } from "@/types/api";
@@ -11,13 +13,15 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useEffect, useRef } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import Toast from "react-native-toast-message";
 
 WebBrowser.maybeCompleteAuthSession();
 
 /**
- * Deep-link landing route for `skilled4uapp://auth/callback` (and `exp://.../auth/callback`).
+ * Deep-link landing route for `skilled4uapp://auth/callback`, `exp://.../auth/callback`,
+ * and `exps://.../auth/callback`.
  * Prevents Expo Router from flashing "Unmatched Route" when the system browser returns from
- * server-brokered Google OAuth, and also completes sign-in if the app was cold-launched by the link.
+ * server-brokered Google OAuth, and completes sign-in seamlessly on both warm and cold launches.
  */
 export default function OAuthCallbackScreen() {
   const router = useRouter();
@@ -36,10 +40,18 @@ export default function OAuthCallbackScreen() {
     const timer = setTimeout(async () => {
       if (params.error) {
         if (params.error !== "google_cancelled") {
+          const message = formatGoogleOAuthError(
+            params.error,
+            params.error_description
+          );
+          Toast.show({
+            type: "error",
+            text1: "Google Sign-In Failed",
+            text2: message,
+          });
           showIsland({
             title: "Google Sign-In Failed",
-            subtitle:
-              params.error_description || "Could not complete Google sign-in.",
+            subtitle: message,
             tone: "warning",
           });
         }
@@ -57,18 +69,35 @@ export default function OAuthCallbackScreen() {
         }
 
         try {
-          const session = await authApi.completeGoogleOAuthSession(params.token);
-          queryClient.setQueryData(queryKeys.auth.me(), session);
-          await markUserHasAuthenticated(toMobileRole(session.user.role));
+          const session = await finalizeGoogleOAuthToken(
+            params.token,
+            queryClient
+          );
+          Toast.show({
+            type: "success",
+            text1: "Welcome to Skilled4U!",
+            text2: `Signed in as ${session.user.name}`,
+          });
+          showIsland({
+            title: "Welcome to Skilled4U!",
+            subtitle: `Signed in as ${session.user.name}`,
+            tone: "success",
+          });
           router.replace(resolvePostAuthRoute(session) as any);
           return;
         } catch (err) {
+          const message =
+            err instanceof Error
+              ? err.message
+              : "Could not restore your session.";
+          Toast.show({
+            type: "error",
+            text1: "Google Sign-In Failed",
+            text2: message,
+          });
           showIsland({
             title: "Google Sign-In Failed",
-            subtitle:
-              err instanceof Error
-                ? err.message
-                : "Could not restore your session.",
+            subtitle: message,
             tone: "warning",
           });
           router.replace("/(auth)/sign-in");
@@ -77,7 +106,7 @@ export default function OAuthCallbackScreen() {
       }
 
       router.replace("/(auth)/sign-in");
-    }, 300);
+    }, 200);
 
     return () => clearTimeout(timer);
   }, [params.error, params.error_description, params.token, router, showIsland]);

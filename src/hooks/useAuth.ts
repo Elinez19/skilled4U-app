@@ -1,7 +1,13 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
+import { Platform } from "react-native";
 import {
   authApi,
   type ArtisanOnboardingPayload,
@@ -147,7 +153,10 @@ function getQueryParam(url: string, key: string): string | null {
   return typeof raw === "string" ? raw : null;
 }
 
-function formatGoogleOAuthError(code: string, description?: string | null): string {
+export function formatGoogleOAuthError(
+  code: string,
+  description?: string | null
+): string {
   if (description) return description;
   switch (code) {
     case "role_mismatch":
@@ -158,8 +167,64 @@ function formatGoogleOAuthError(code: string, description?: string | null): stri
       return "Your Google account email must be verified before signing in.";
     case "google_cancelled":
       return "Google sign-in was cancelled.";
+    case "google_state_invalid":
+      return "Google sign-in expired or could not be verified. Please try again.";
+    case "rate_limited":
+      return "Too many sign-in attempts. Please wait a minute and try again.";
     default:
       return "Could not complete Google sign-in. Please try again.";
+  }
+}
+
+const inFlightGoogleSessionByToken = new Map<
+  string,
+  Promise<AuthSessionResponse>
+>();
+
+/**
+ * Deduplicated Google OAuth token finalizer shared by `useGoogleOAuth` and `app/auth/callback.tsx`.
+ * Prevents concurrent `/auth/me` calls when Android fires both the Linking listener and Expo Router
+ * deep-link route for the same callback URL.
+ */
+export async function finalizeGoogleOAuthToken(
+  token: string,
+  client: QueryClient
+): Promise<AuthSessionResponse> {
+  const cached = client.getQueryData<AuthSessionResponse | null>(
+    queryKeys.auth.me()
+  );
+  if (cached?.user && cached.token === token) {
+    return cached;
+  }
+
+  const existingPromise = inFlightGoogleSessionByToken.get(token);
+  if (existingPromise) {
+    return existingPromise;
+  }
+
+  const task = (async () => {
+    const session = await authApi.completeGoogleOAuthSession(token);
+    client.setQueryData(queryKeys.auth.me(), session);
+    await markUserHasAuthenticated(toMobileRole(session.user.role));
+
+    await AsyncStorage.setItem(
+      "skilled4u_user_draft",
+      JSON.stringify({
+        fullName: session.user.name,
+        email: session.user.email,
+        role: session.user.role === "artisan" ? "artisan" : "customer",
+        address: session.user.address || session.user.city || "",
+      })
+    ).catch(() => {});
+
+    return session;
+  })();
+
+  inFlightGoogleSessionByToken.set(token, task);
+  try {
+    return await task;
+  } finally {
+    inFlightGoogleSessionByToken.delete(token);
   }
 }
 
@@ -168,9 +233,16 @@ export interface GoogleOAuthResult {
   session?: AuthSessionResponse;
 }
 
+function isMatchingOAuthCallbackUrl(url: string, expectedCallbackUrl: string): boolean {
+  if (url.startsWith(expectedCallbackUrl)) return true;
+  return url.includes("auth/callback");
+}
+
 /**
  * Server-brokered PKCE Google OAuth via `GET /v1/auth/google` + `WebBrowser.openAuthSessionAsync`.
- * Works in both Expo Go (`exp://`) and standalone/dev builds (`skilled4uapp://`).
+ * Works in Expo Go (`exp://`, `exps://`) and standalone/dev builds (`skilled4uapp://`).
+ * Handles the Android `AppState` vs `Linking` race where `openAuthSessionAsync` can resolve
+ * `{ type: "dismiss" }` milliseconds before the incoming deep-link URL event fires.
  */
 export function useGoogleOAuth() {
   const queryClient = useQueryClient();
@@ -184,44 +256,88 @@ export function useGoogleOAuth() {
         callbackUrl,
       });
 
-      const result = await WebBrowser.openAuthSessionAsync(authUrl, callbackUrl);
+      const previousToken =
+        queryClient.getQueryData<AuthSessionResponse | null>(
+          queryKeys.auth.me()
+        )?.token ?? null;
 
-      if (result.type === "cancel" || result.type === "dismiss") {
+      let capturedUrl: string | null = null;
+      let resolvePendingUrl: ((url: string | null) => void) | null = null;
+
+      const urlSub = Linking.addEventListener("url", ({ url }) => {
+        if (url && isMatchingOAuthCallbackUrl(url, callbackUrl)) {
+          capturedUrl = url;
+          resolvePendingUrl?.(url);
+          resolvePendingUrl = null;
+        }
+      });
+
+      let finalCallbackUrl: string | null = null;
+
+      try {
+        const result = await WebBrowser.openAuthSessionAsync(
+          authUrl,
+          callbackUrl
+        );
+
+        if (result.type === "success" && result.url) {
+          finalCallbackUrl = result.url;
+        } else if (capturedUrl) {
+          finalCallbackUrl = capturedUrl;
+        } else if (
+          Platform.OS === "android" &&
+          (result.type === "dismiss" || result.type === "cancel")
+        ) {
+          // On Android, AppState -> "active" often beats Linking's "url" event by ~50-300ms.
+          // Give the deep link a brief grace window before treating the session as cancelled.
+          finalCallbackUrl = await new Promise<string | null>((resolve) => {
+            if (capturedUrl) {
+              resolve(capturedUrl);
+              return;
+            }
+            const timer = setTimeout(() => {
+              resolvePendingUrl = null;
+              resolve(capturedUrl);
+            }, 750);
+            resolvePendingUrl = (url) => {
+              clearTimeout(timer);
+              resolve(url);
+            };
+          });
+        }
+      } finally {
+        urlSub.remove();
+      }
+
+      if (!finalCallbackUrl) {
+        // Check if `app/auth/callback.tsx` already completed sign-in during the Android transition
+        const hydrated = queryClient.getQueryData<AuthSessionResponse | null>(
+          queryKeys.auth.me()
+        );
+        if (hydrated?.user && hydrated.token && hydrated.token !== previousToken) {
+          return { cancelled: false, session: hydrated };
+        }
         return { cancelled: true };
       }
 
-      if (result.type !== "success" || !result.url) {
-        throw new Error("Google sign-in did not complete. Please try again.");
-      }
-
-      const errorCode = getQueryParam(result.url, "error");
+      const errorCode = getQueryParam(finalCallbackUrl, "error");
       if (errorCode) {
         if (errorCode === "google_cancelled") {
           return { cancelled: true };
         }
-        const errorDescription = getQueryParam(result.url, "error_description");
+        const errorDescription = getQueryParam(
+          finalCallbackUrl,
+          "error_description"
+        );
         throw new Error(formatGoogleOAuthError(errorCode, errorDescription));
       }
 
-      const token = getQueryParam(result.url, "token");
+      const token = getQueryParam(finalCallbackUrl, "token");
       if (!token) {
         throw new Error("No session token was returned from Google sign-in.");
       }
 
-      const session = await authApi.completeGoogleOAuthSession(token);
-      queryClient.setQueryData(queryKeys.auth.me(), session);
-      await markUserHasAuthenticated(toMobileRole(session.user.role));
-
-      await AsyncStorage.setItem(
-        "skilled4u_user_draft",
-        JSON.stringify({
-          fullName: session.user.name,
-          email: session.user.email,
-          role: session.user.role === "artisan" ? "artisan" : "customer",
-          address: session.user.address || session.user.city || "",
-        })
-      ).catch(() => {});
-
+      const session = await finalizeGoogleOAuthToken(token, queryClient);
       return { cancelled: false, session };
     },
   });
