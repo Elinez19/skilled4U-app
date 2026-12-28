@@ -290,6 +290,11 @@ export const authApi = {
     return apiClient.post("/notifications/push-token", payload);
   },
 
+  async removePushToken(token?: string): Promise<{ removed: boolean }> {
+    const query = token ? `?token=${encodeURIComponent(token)}` : "";
+    return apiClient.delete(`/notifications/push-token${query}`);
+  },
+
   async logout(): Promise<void> {
     try {
       await apiClient.post("/auth/logout");

@@ -23,6 +23,7 @@ import {
 import { queryKeys } from "@/api/queryKeys";
 import { getStoredSessionToken } from "@/lib/apiClient";
 import { markUserHasAuthenticated } from "@/lib/authHistory";
+import { unregisterDevicePushToken } from "@/lib/pushNotifications";
 import type { AuthSessionResponse, MobileRole } from "@/types/api";
 
 WebBrowser.maybeCompleteAuthSession();
@@ -532,7 +533,10 @@ export function useMarkNotificationsReadMutation() {
 export function useLogoutMutation() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => authApi.logout(),
+    mutationFn: async () => {
+      await unregisterDevicePushToken();
+      await authApi.logout();
+    },
     onSettled: () => {
       queryClient.setQueryData(queryKeys.auth.me(), null);
       queryClient.clear();

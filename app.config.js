@@ -50,6 +50,13 @@ export default {
       "expo-secure-store",
       "expo-web-browser",
       [
+        "expo-notifications",
+        {
+          icon: "./assets/images/icon.png",
+          color: "#1664F6",
+        },
+      ],
+      [
         "expo-build-properties",
         {
           android: {

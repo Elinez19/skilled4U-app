@@ -17,9 +17,15 @@ import {
   resolvePostAuthRoute,
   useAuthSession,
 } from "@/hooks/useAuth";
+import { queryKeys } from "@/api/queryKeys";
+import {
+  extractSafeNotificationRoute,
+  registerDevicePushTokenForUser,
+} from "@/lib/pushNotifications";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useFonts } from "expo-font";
 import { LinearGradient } from "expo-linear-gradient";
+import * as Notifications from "expo-notifications";
 import { Stack, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
@@ -49,7 +55,86 @@ function SessionGate() {
   const segments = useSegments();
   const { showIsland } = useDynamicIsland();
   const hasAutoRouted = useRef(false);
+  const registeredPushUserId = useRef<string | null>(null);
   const { data: session, isLoading } = useAuthSession();
+
+  // Register Expo push token once per authenticated user session
+  useEffect(() => {
+    const userId = session?.user?.id;
+    if (!userId) {
+      registeredPushUserId.current = null;
+      return;
+    }
+    if (registeredPushUserId.current === userId) return;
+    registeredPushUserId.current = userId;
+    void registerDevicePushTokenForUser(userId);
+  }, [session?.user?.id]);
+
+  // Listen for foreground push notifications & notification taps (cold + warm launch)
+  useEffect(() => {
+    const syncPushCaches = () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.auth.me() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.artisans.me() });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.notifications.all,
+      });
+    };
+
+    const handleNotificationResponse = (
+      response: Notifications.NotificationResponse | null
+    ) => {
+      if (!response) return;
+      syncPushCaches();
+      const data = response.notification.request.content.data as
+        | Record<string, unknown>
+        | undefined;
+      const route = extractSafeNotificationRoute(data);
+      if (route) {
+        router.push(route as any);
+      }
+    };
+
+    const receivedSub = Notifications.addNotificationReceivedListener(
+      (notification) => {
+        syncPushCaches();
+        const content = notification.request.content;
+        const data = content.data as Record<string, unknown> | undefined;
+        const notifType = typeof data?.type === "string" ? data.type : "";
+        if (content.title) {
+          showIsland({
+            title: content.title,
+            subtitle: content.body || undefined,
+            tone:
+              notifType === "kyc_approved"
+                ? "success"
+                : notifType.includes("rejected") ||
+                    notifType.includes("resubmission") ||
+                    notifType.includes("reverification")
+                  ? "warning"
+                  : "info",
+          });
+        }
+      }
+    );
+
+    const responseSub =
+      Notifications.addNotificationResponseReceivedListener(
+        handleNotificationResponse
+      );
+
+    void Notifications.getLastNotificationResponseAsync()
+      .then((lastResponse) => {
+        if (lastResponse) {
+          handleNotificationResponse(lastResponse);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      receivedSub.remove();
+      responseSub.remove();
+    };
+  }, [router, showIsland]);
 
   useEffect(() => {
     const detachFocus = attachAppStateFocusListener();
