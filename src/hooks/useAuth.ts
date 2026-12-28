@@ -240,8 +240,12 @@ function isMatchingOAuthCallbackUrl(url: string, expectedCallbackUrl: string): b
 }
 
 async function createMobileOAuthNonce(): Promise<string> {
-  const bytes = await Crypto.getRandomBytesAsync(32);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  try {
+    const bytes = await Crypto.getRandomBytesAsync(32);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  } catch {
+    return `${Crypto.randomUUID().replace(/-/g, "")}${Crypto.randomUUID().replace(/-/g, "")}`;
+  }
 }
 
 /**
