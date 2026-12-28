@@ -4,6 +4,7 @@ import { GlossyBackdrop } from "@/components/motion/GlossyBackdrop";
 import { images } from "@/constants/images";
 import { colors, gradients, shadows } from "@/constants/theme";
 import { MarketplaceProvider } from "@/context/MarketplaceContext";
+import { BookingFlowProvider } from "@/context/BookingFlowContext";
 import { DynamicIslandProvider, useDynamicIsland } from "@/motion/DynamicIslandContext";
 import { initMotionSounds } from "@/motion/sounds";
 import { MOTION_CURVES, MOTION_SPRINGS } from "@/motion/tokens";
@@ -246,7 +247,8 @@ export default function RootLayout() {
         <QueryClientProvider client={queryClient}>
           <Provider store={store}>
             <MarketplaceProvider>
-              <DynamicIslandProvider>
+              <BookingFlowProvider>
+                <DynamicIslandProvider>
                 <SessionGate />
                 <StatusBar style="dark" />
               <View className="flex-1 bg-[#F2F7FF]">
@@ -258,6 +260,14 @@ export default function RootLayout() {
               >
                 <Stack.Screen name="index" />
                 <Stack.Screen name="(auth)" />
+                <Stack.Screen
+                  name="booking"
+                  options={{ animation: "slide_from_right" }}
+                />
+                <Stack.Screen
+                  name="available-jobs"
+                  options={{ animation: "slide_from_right" }}
+                />
               </Stack>
 
               {showCustomSplash ? (
@@ -303,6 +313,7 @@ export default function RootLayout() {
               <Toast topOffset={56} />
             </View>
             </DynamicIslandProvider>
+            </BookingFlowProvider>
           </MarketplaceProvider>
         </Provider>
         </QueryClientProvider>

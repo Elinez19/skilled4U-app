@@ -1,16 +1,13 @@
-import {
-  BookingScheduleData,
-  BookingSummaryModal,
-  SafetyToolkitModal,
-  ScheduleBookingModal,
-} from "@/components/modals";
+import { SafetyToolkitModal } from "@/components/modals";
 import {
   CelebrationBurst,
   GlossyBackdrop,
+  GlossyButton,
   GlossySplitDropdown,
 } from "@/components/motion";
 import { images } from "@/constants/images";
-import { colors, gradients, shadows } from "@/constants/theme";
+import { colors, shadows } from "@/constants/theme";
+import { useBookingFlow } from "@/context/BookingFlowContext";
 import { useMarketplace } from "@/context/MarketplaceContext";
 import { ARTISANS } from "@/data/artisans";
 import { useArtisanReviews } from "@/hooks/useReviews";
@@ -44,6 +41,7 @@ export default function ArtisanDetailScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const { showIsland } = useDynamicIsland();
   const { artisans, savedAddress } = useMarketplace();
+  const { startBooking } = useBookingFlow();
   const { isArtisanSaved, toggleSavedArtisan } = useSavedItems();
 
   const artisan = useMemo(() => {
@@ -68,12 +66,8 @@ export default function ArtisanDetailScreen() {
   );
 
   const [selectedMediaIdx, setSelectedMediaIdx] = useState(0);
-  const [showSchedule, setShowSchedule] = useState(false);
   const [showSafety, setShowSafety] = useState(false);
-  const [summaryData, setSummaryData] = useState<BookingScheduleData | null>(
-    null
-  );
-  const [celebrateTick, setCelebrateTick] = useState(0);
+  const [celebrateTick] = useState(0);
 
   const saved = isArtisanSaved(artisan.id);
 
@@ -466,22 +460,18 @@ export default function ArtisanDetailScreen() {
             </Text>
           </View>
 
-          <Pressable
-            onPress={() => {
-              triggerLightHaptic();
-              playMotionSound("tap");
-              setShowSchedule(true);
-            }}
-            style={styles.bottomArrowOrb}
-          >
-            <ExpoLinearGradient
-              colors={[...gradients.glossyBlue]}
-              start={{ x: 0.1, y: 0 }}
-              end={{ x: 0.9, y: 1 }}
-              style={StyleSheet.absoluteFill}
+          <View style={{ width: 178 }}>
+            <GlossyButton
+              title="Book Now"
+              variant="blue"
+              size="md"
+              rightIcon="arrow-forward"
+              onPress={() => {
+                startBooking(artisan, { address: savedAddress });
+                router.push("/booking" as any);
+              }}
             />
-            <Ionicons name="arrow-forward" size={22} color="#FFFFFF" />
-          </Pressable>
+          </View>
         </View>
       </View>
 
@@ -490,35 +480,6 @@ export default function ArtisanDetailScreen() {
         artisanName={artisan.name}
         securityPin="4921"
         onClose={() => setShowSafety(false)}
-      />
-
-      {/* Booking Flow Modals */}
-      <ScheduleBookingModal
-        visible={showSchedule}
-        artisan={artisan}
-        defaultAddress={savedAddress || "12 Freedom Street, Abuja"}
-        onClose={() => setShowSchedule(false)}
-        onProceedToSummary={(data) => {
-          setShowSchedule(false);
-          setSummaryData(data);
-        }}
-      />
-
-      <BookingSummaryModal
-        visible={!!summaryData}
-        data={summaryData}
-        onClose={() => setSummaryData(null)}
-        onBookingConfirmed={() => {
-          setSummaryData(null);
-          setCelebrateTick((t) => t + 1);
-          showIsland({
-            title: "Booking Confirmed!",
-            subtitle: `${artisan.name} is on the way`,
-            avatar: artisan.avatarSource,
-            tone: "reward",
-          });
-          router.push(`/booking-tracking/${artisan.id}` as any);
-        }}
       />
     </View>
   );

@@ -1,10 +1,7 @@
 import {
-  BookingScheduleData,
-  BookingSummaryModal,
   CustomQuoteModal,
   JobStatusActionModal,
   SafetyToolkitModal,
-  ScheduleBookingModal,
 } from "@/components/modals";
 import {
   CelebrationBurst,
@@ -12,7 +9,8 @@ import {
   GlossySplitDropdown,
 } from "@/components/motion";
 import { images } from "@/constants/images";
-import { colors, gradients, shadows } from "@/constants/theme";
+import { colors, shadows } from "@/constants/theme";
+import { useBookingFlow } from "@/context/BookingFlowContext";
 import { useMarketplace } from "@/context/MarketplaceContext";
 import { ARTISAN_JOB_REQUESTS, ARTISANS } from "@/data/artisans";
 import { useSavedItems } from "@/hooks/useSavedItems";
@@ -46,6 +44,7 @@ export default function JobDetailScreen() {
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const { showIsland } = useDynamicIsland();
+  const { startBooking } = useBookingFlow();
   const { isJobSaved, toggleSavedJob } = useSavedItems();
   const {
     role,
@@ -132,8 +131,6 @@ export default function JobDetailScreen() {
   const [showCustomQuote, setShowCustomQuote] = useState(false);
   const [showStatusModal, setShowStatusModal] = useState(false);
   const [showSafetyModal, setShowSafetyModal] = useState(false);
-  const [showScheduleModal, setShowScheduleModal] = useState(false);
-  const [summaryData, setSummaryData] = useState<BookingScheduleData | null>(null);
   const [celebrateTick, setCelebrateTick] = useState(0);
 
   const saved = isJobSaved(job.id);
@@ -354,7 +351,14 @@ export default function JobDetailScreen() {
                         label: "Schedule / Reschedule",
                         subtitle: "Pick arrival window",
                         icon: "calendar-outline",
-                        onPress: () => setShowScheduleModal(true),
+                        onPress: () => {
+                          startBooking(matchedArtisan, {
+                            serviceTitle: job.title,
+                            mode: "scheduled",
+                            address: savedAddress,
+                          });
+                          router.push("/booking" as any);
+                        },
                       },
                       {
                         id: "pro",
@@ -743,7 +747,11 @@ export default function JobDetailScreen() {
                   handleArtisanAccept();
                 }
               } else {
-                setShowScheduleModal(true);
+                startBooking(matchedArtisan, {
+                  serviceTitle: job.title,
+                  address: savedAddress,
+                });
+                router.push("/booking" as any);
               }
             }}
             options={
@@ -906,33 +914,6 @@ export default function JobDetailScreen() {
         artisanName={matchedArtisan.name}
         securityPin={linkedBooking?.securityPin || "4921"}
         onClose={() => setShowSafetyModal(false)}
-      />
-
-      <ScheduleBookingModal
-        visible={showScheduleModal}
-        artisan={matchedArtisan}
-        defaultAddress={savedAddress}
-        onClose={() => setShowScheduleModal(false)}
-        onProceedToSummary={(data) => {
-          setShowScheduleModal(false);
-          setSummaryData(data);
-        }}
-      />
-
-      <BookingSummaryModal
-        visible={!!summaryData}
-        data={summaryData}
-        onClose={() => setSummaryData(null)}
-        onBookingConfirmed={() => {
-          setSummaryData(null);
-          setCelebrateTick((t) => t + 1);
-          showIsland({
-            title: "Booking Confirmed!",
-            subtitle: `${matchedArtisan.name} dispatched`,
-            tone: "reward",
-          });
-          router.push(`/booking-tracking/${matchedArtisan.id}` as any);
-        }}
       />
     </View>
   );

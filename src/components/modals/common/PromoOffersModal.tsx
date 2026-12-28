@@ -7,6 +7,7 @@ import { useDynamicIsland } from "../../../motion/DynamicIslandContext";
 import { triggerSelectionHaptic } from "../../../motion/haptics";
 import { playMotionSound } from "../../../motion/sounds";
 import { GlossyButton } from "../../motion/GlossyButton";
+import { GlossyInput } from "../../motion/GlossyFormControls";
 import { SpringBottomSheet } from "../../motion/SpringBottomSheet";
 
 interface PromoOffersModalProps {
@@ -38,24 +39,54 @@ const PROMOS = [
 export function PromoOffersModal({ visible, onClose }: PromoOffersModalProps) {
   const { showIsland } = useDynamicIsland();
   const [appliedCode, setAppliedCode] = useState<string>("FIRSTFIX20");
+  const [customCode, setCustomCode] = useState("");
+
+  const activeCode = customCode.trim().toUpperCase() || appliedCode;
 
   return (
     <SpringBottomSheet
       visible={visible}
       onClose={onClose}
       title="Offers & Rewards"
-      subtitle="Apply glossy savings at checkout"
-      maxHeight="74%"
+      subtitle="Apply exclusive savings at checkout"
+      maxHeight="82%"
+      footer={
+        <GlossyButton
+          title={`Apply ${activeCode}`}
+          variant="blue"
+          size="md"
+          rightIcon="sparkles"
+          onPress={() => {
+            onClose();
+            showIsland({
+              title: `${activeCode} Applied!`,
+              subtitle: "Discount active on your next booking",
+              tone: "reward",
+            });
+          }}
+        />
+      }
     >
+      <GlossyInput
+        label="Have a Referral or Promo Code?"
+        optionalTag="(Optional)"
+        leftIcon="pricetag-outline"
+        value={customCode}
+        onChangeText={setCustomCode}
+        autoCapitalize="characters"
+        placeholder="Enter code (e.g. SKILLED25)"
+      />
+
       <View style={styles.list}>
         {PROMOS.map((promo) => {
-          const active = appliedCode === promo.code;
+          const active = !customCode.trim() && appliedCode === promo.code;
           return (
             <Pressable
               key={promo.code}
               onPress={() => {
                 triggerSelectionHaptic();
                 playMotionSound("pop");
+                setCustomCode("");
                 setAppliedCode(promo.code);
               }}
               style={[styles.card, active && styles.cardActive]}
@@ -69,7 +100,7 @@ export function PromoOffersModal({ visible, onClose }: PromoOffersModalProps) {
                 />
               ) : null}
 
-              <View className="flex-row items-center justify-between mb-1.5">
+              <View style={styles.topRow}>
                 <View
                   style={[
                     styles.codeBadge,
@@ -77,23 +108,30 @@ export function PromoOffersModal({ visible, onClose }: PromoOffersModalProps) {
                   ]}
                 >
                   <Text
-                    style={[
-                      styles.codeText,
-                      active && { color: "#FFFFFF" },
-                    ]}
+                    style={[styles.codeText, active && { color: "#FFFFFF" }]}
                   >
                     {promo.code}
                   </Text>
                 </View>
 
-                <Text
-                  style={[
-                    styles.discountText,
-                    active && { color: "#FFFFFF" },
-                  ]}
-                >
-                  {promo.discount}
-                </Text>
+                <View style={styles.discountRow}>
+                  <Text
+                    style={[
+                      styles.discountText,
+                      active && { color: "#FFFFFF" },
+                    ]}
+                  >
+                    {promo.discount}
+                  </Text>
+                  {active ? (
+                    <Ionicons
+                      name="checkmark-circle"
+                      size={17}
+                      color="#FFFFFF"
+                      style={{ marginLeft: 5 }}
+                    />
+                  ) : null}
+                </View>
               </View>
 
               <Text style={[styles.title, active && { color: "#FFFFFF" }]}>
@@ -102,7 +140,7 @@ export function PromoOffersModal({ visible, onClose }: PromoOffersModalProps) {
               <Text
                 style={[
                   styles.sub,
-                  active && { color: "rgba(235,245,255,0.88)" },
+                  active && { color: "rgba(255,255,255,0.88)" },
                 ]}
               >
                 {promo.subtitle}
@@ -111,22 +149,6 @@ export function PromoOffersModal({ visible, onClose }: PromoOffersModalProps) {
           );
         })}
       </View>
-
-      <GlossyButton
-        title={`Apply ${appliedCode}`}
-        variant="blue"
-        size="md"
-        rightIcon="sparkles"
-        onPress={() => {
-          onClose();
-          showIsland({
-            title: `${appliedCode} Applied!`,
-            subtitle: "Discount active on your next booking",
-            tone: "reward",
-          });
-        }}
-        style={{ marginTop: 16 }}
-      />
     </SpringBottomSheet>
   );
 }
@@ -136,20 +158,28 @@ const styles = StyleSheet.create({
     gap: 11,
   },
   card: {
-    borderRadius: 22,
-    borderWidth: 1.5,
-    borderColor: colors.brand.iceBorder,
-    backgroundColor: "#F6FAFF",
-    padding: 15,
+    borderRadius: 24,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    borderColor: colors.brand.glassStroke,
+    backgroundColor: "#FFFFFF",
+    padding: 16,
     overflow: "hidden",
+    ...shadows.card,
   },
   cardActive: {
-    borderColor: "rgba(255,255,255,0.45)",
+    borderColor: "rgba(255,255,255,0.42)",
     ...shadows.blueGlow,
   },
+  topRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 8,
+  },
   codeBadge: {
-    backgroundColor: "#FFFFFF",
-    paddingHorizontal: 10,
+    backgroundColor: colors.brand.iceTint,
+    paddingHorizontal: 11,
     paddingVertical: 4,
     borderRadius: 999,
   },
@@ -157,6 +187,10 @@ const styles = StyleSheet.create({
     fontFamily: "Poppins-Bold",
     fontSize: 11.5,
     color: colors.brand.royal,
+  },
+  discountRow: {
+    flexDirection: "row",
+    alignItems: "center",
   },
   discountText: {
     fontFamily: "Poppins-Bold",
@@ -172,5 +206,6 @@ const styles = StyleSheet.create({
     fontFamily: "Poppins-Regular",
     fontSize: 12,
     color: colors.brand.slate,
+    marginTop: 1,
   },
 });

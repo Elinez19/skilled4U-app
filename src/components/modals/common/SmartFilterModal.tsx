@@ -1,11 +1,12 @@
 import { Ionicons } from "@expo/vector-icons";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { colors, shadows } from "../../../constants/theme";
 import { triggerSelectionHaptic } from "../../../motion/haptics";
 import { playMotionSound } from "../../../motion/sounds";
 import { GlossyButton } from "../../motion/GlossyButton";
 import { GlossySelectDropdown } from "../../motion/GlossyDropdownAction";
+import { GlossyCheckbox } from "../../motion/GlossyFormControls";
 import { SpringBottomSheet } from "../../motion/SpringBottomSheet";
 
 export interface SmartFilterState {
@@ -45,6 +46,12 @@ export function SmartFilterModal({
 }: SmartFilterModalProps) {
   const [draft, setDraft] = useState<SmartFilterState>(filters);
 
+  useEffect(() => {
+    if (visible) {
+      setDraft(filters);
+    }
+  }, [filters, visible]);
+
   const select = <K extends keyof SmartFilterState>(
     key: K,
     value: SmartFilterState[K]
@@ -59,9 +66,36 @@ export function SmartFilterModal({
       visible={visible}
       onClose={onClose}
       title="Filter & Sort"
-      subtitle="Refine artisans & jobs near you"
-      scrollable
-      maxHeight="82%"
+      subtitle="Refine verified artisans & jobs near you"
+      maxHeight="86%"
+      footer={
+        <View style={styles.footerRow}>
+          <View style={{ flex: 0.4 }}>
+            <GlossyButton
+              title="Reset"
+              variant="whiteBlue"
+              size="md"
+              onPress={() => {
+                setDraft(DEFAULT_SMART_FILTERS);
+                onApply(DEFAULT_SMART_FILTERS);
+                onClose();
+              }}
+            />
+          </View>
+          <View style={{ flex: 0.6 }}>
+            <GlossyButton
+              title="Apply Filters"
+              variant="blue"
+              size="md"
+              rightIcon="checkmark"
+              onPress={() => {
+                onApply(draft);
+                onClose();
+              }}
+            />
+          </View>
+        </View>
+      }
     >
       {/* Sort By Dropdown */}
       <GlossySelectDropdown
@@ -69,10 +103,30 @@ export function SmartFilterModal({
         selectedId={draft.sortBy || "nearest"}
         onSelect={(val) => select("sortBy", val)}
         options={[
-          { id: "nearest", label: "Nearest First", subtitle: "Closest verified pros", icon: "location-outline" },
-          { id: "rating", label: "Highest Rated", subtitle: "4.9★ top-reviewed pros", icon: "star-outline" },
-          { id: "price", label: "Lowest Estimate", subtitle: "Best value rates", icon: "pricetag-outline" },
-          { id: "reviews", label: "Most Completed Jobs", subtitle: "Experienced specialists", icon: "ribbon-outline" },
+          {
+            id: "nearest",
+            label: "Nearest First",
+            subtitle: "Closest verified pros",
+            icon: "location-outline",
+          },
+          {
+            id: "rating",
+            label: "Highest Rated",
+            subtitle: "4.9★ top-reviewed pros",
+            icon: "star-outline",
+          },
+          {
+            id: "price",
+            label: "Lowest Estimate",
+            subtitle: "Best value rates",
+            icon: "pricetag-outline",
+          },
+          {
+            id: "reviews",
+            label: "Most Completed Jobs",
+            subtitle: "Experienced specialists",
+            icon: "ribbon-outline",
+          },
         ]}
       />
 
@@ -139,95 +193,21 @@ export function SmartFilterModal({
         })}
       </View>
 
-      {/* Quick Toggles */}
+      {/* Trust & Availability Checkboxes */}
       <Text style={styles.sectionLabel}>Trust & Availability</Text>
-      <View style={styles.toggleStack}>
-        <Pressable
-          onPress={() => select("availableNowOnly", !draft.availableNowOnly)}
-          style={styles.toggleRow}
-        >
-          <View className="flex-row items-center flex-1">
-            <View style={styles.toggleIcon}>
-              <Ionicons name="flash" size={16} color={colors.brand.royal} />
-            </View>
-            <View>
-              <Text style={styles.toggleTitle}>Available Now</Text>
-              <Text style={styles.toggleSub}>Ready for immediate dispatch</Text>
-            </View>
-          </View>
-          <View
-            style={[
-              styles.switchTrack,
-              draft.availableNowOnly && styles.switchTrackOn,
-            ]}
-          >
-            <View
-              style={[
-                styles.switchThumb,
-                draft.availableNowOnly && styles.switchThumbOn,
-              ]}
-            />
-          </View>
-        </Pressable>
-
-        <Pressable
-          onPress={() => select("verifiedOnly", !draft.verifiedOnly)}
-          style={styles.toggleRow}
-        >
-          <View className="flex-row items-center flex-1">
-            <View style={styles.toggleIcon}>
-              <Ionicons
-                name="shield-checkmark"
-                size={16}
-                color={colors.brand.royal}
-              />
-            </View>
-            <View>
-              <Text style={styles.toggleTitle}>Background Checked Only</Text>
-              <Text style={styles.toggleSub}>ID & trade certified pros</Text>
-            </View>
-          </View>
-          <View
-            style={[
-              styles.switchTrack,
-              draft.verifiedOnly && styles.switchTrackOn,
-            ]}
-          >
-            <View
-              style={[
-                styles.switchThumb,
-                draft.verifiedOnly && styles.switchThumbOn,
-              ]}
-            />
-          </View>
-        </Pressable>
-      </View>
-
-      {/* Footer CTAs */}
-      <View className="flex-row gap-3 mt-5">
-        <View style={{ flex: 0.42 }}>
-          <GlossyButton
-            title="Reset"
-            variant="whiteBlue"
-            size="md"
-            onPress={() => {
-              setDraft(DEFAULT_SMART_FILTERS);
-              onApply(DEFAULT_SMART_FILTERS);
-              onClose();
-            }}
-          />
-        </View>
-        <View style={{ flex: 0.58 }}>
-          <GlossyButton
-            title="Apply Filters"
-            variant="blue"
-            size="md"
-            onPress={() => {
-              onApply(draft);
-              onClose();
-            }}
-          />
-        </View>
+      <View style={styles.checkStack}>
+        <GlossyCheckbox
+          label="Available Now"
+          subtitle="Ready for immediate dispatch"
+          checked={draft.availableNowOnly}
+          onToggle={(v) => select("availableNowOnly", v)}
+        />
+        <GlossyCheckbox
+          label="Background Checked Only"
+          subtitle="NIN & trade certified professionals"
+          checked={draft.verifiedOnly}
+          onToggle={(v) => select("verifiedOnly", v)}
+        />
       </View>
     </SpringBottomSheet>
   );
@@ -236,10 +216,10 @@ export function SmartFilterModal({
 const styles = StyleSheet.create({
   sectionLabel: {
     fontFamily: "Poppins-SemiBold",
-    fontSize: 13.5,
+    fontSize: 13,
     color: colors.brand.ink,
     marginBottom: 10,
-    marginTop: 6,
+    marginTop: 4,
   },
   chipRow: {
     flexDirection: "row",
@@ -250,12 +230,13 @@ const styles = StyleSheet.create({
   chip: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 14,
+    paddingHorizontal: 15,
     paddingVertical: 9,
     borderRadius: 999,
-    backgroundColor: colors.brand.iceTint,
-    borderWidth: 1.5,
-    borderColor: colors.brand.iceBorder,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: colors.brand.glassStroke,
+    ...shadows.card,
   },
   chipActive: {
     backgroundColor: colors.brand.royal,
@@ -270,58 +251,11 @@ const styles = StyleSheet.create({
   chipTextActive: {
     color: "#FFFFFF",
   },
-  toggleStack: {
+  checkStack: {
     gap: 10,
   },
-  toggleRow: {
+  footerRow: {
     flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    backgroundColor: "#F6FAFF",
-    borderRadius: 20,
-    borderWidth: 1.5,
-    borderColor: colors.brand.iceBorder,
-    padding: 13,
-  },
-  toggleIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
-    backgroundColor: "#FFFFFF",
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 11,
-    borderWidth: 1,
-    borderColor: colors.brand.iceBorder,
-  },
-  toggleTitle: {
-    fontFamily: "Poppins-SemiBold",
-    fontSize: 13.5,
-    color: colors.brand.ink,
-  },
-  toggleSub: {
-    fontFamily: "Poppins-Regular",
-    fontSize: 11.5,
-    color: colors.brand.slate,
-  },
-  switchTrack: {
-    width: 46,
-    height: 26,
-    borderRadius: 999,
-    backgroundColor: colors.brand.iceBorderStrong,
-    padding: 3,
-    justifyContent: "center",
-  },
-  switchTrackOn: {
-    backgroundColor: colors.brand.royal,
-  },
-  switchThumb: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: "#FFFFFF",
-  },
-  switchThumbOn: {
-    alignSelf: "flex-end",
+    gap: 10,
   },
 });

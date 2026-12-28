@@ -4,9 +4,13 @@ import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, { LinearTransition } from "react-native-reanimated";
 import { colors, gradients, shadows } from "../../../constants/theme";
-import { triggerLightHaptic, triggerSelectionHaptic } from "../../../motion/haptics";
+import {
+  triggerLightHaptic,
+  triggerSelectionHaptic,
+} from "../../../motion/haptics";
 import { playMotionSound } from "../../../motion/sounds";
 import { GlossyButton } from "../../motion/GlossyButton";
+import { GlossyInput } from "../../motion/GlossyFormControls";
 import { RollingNumber } from "../../motion/RollingNumber";
 import { SpringBottomSheet } from "../../motion/SpringBottomSheet";
 
@@ -54,8 +58,6 @@ interface QuickRequestStepperModalProps {
   ctaLabel?: string;
 }
 
-// Expandable accordion option cards with inline -/+ spring budget stepper
-// inspired directly by the "+ New goal" modal in the reference video (00:29–00:31).
 export function QuickRequestStepperModal({
   visible,
   onClose,
@@ -64,6 +66,7 @@ export function QuickRequestStepperModal({
   ctaLabel = "Post Request",
 }: QuickRequestStepperModalProps) {
   const [selectedId, setSelectedId] = useState<string>(PRESETS[0].id);
+  const [notes, setNotes] = useState("");
   const [budgets, setBudgets] = useState<Record<string, number>>({
     plumbing: 15000,
     electrical: 12000,
@@ -78,12 +81,37 @@ export function QuickRequestStepperModal({
     playMotionSound("tick");
     setBudgets((prev) => ({
       ...prev,
-      [selectedId]: Math.max(5000, (prev[selectedId] ?? activePreset.defaultBudget) + delta),
+      [selectedId]: Math.max(
+        5000,
+        (prev[selectedId] ?? activePreset.defaultBudget) + delta
+      ),
     }));
   };
 
   return (
-    <SpringBottomSheet visible={visible} onClose={onClose} title={title} maxHeight="78%">
+    <SpringBottomSheet
+      visible={visible}
+      onClose={onClose}
+      title={title}
+      subtitle="Pick a trade and dial in your estimated budget"
+      maxHeight="84%"
+      footer={
+        <GlossyButton
+          title={ctaLabel}
+          rightBadge={`₦${activeBudget.toLocaleString()}`}
+          variant="blue"
+          rightIcon="arrow-forward"
+          onPress={() => {
+            onCreateRequest({
+              service: activePreset.title,
+              budget: activeBudget,
+            });
+            setNotes("");
+            onClose();
+          }}
+        />
+      }
+    >
       <View style={styles.list}>
         {PRESETS.map((preset) => {
           const isExpanded = preset.id === selectedId;
@@ -100,7 +128,7 @@ export function QuickRequestStepperModal({
             >
               {isExpanded ? (
                 <LinearGradient
-                  colors={["#DCEBFF", "#EEF6FF", "#FFFFFF"]}
+                  colors={["#EDF5FF", "#F6FAFF", "#FFFFFF"]}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 1 }}
                   style={StyleSheet.absoluteFill}
@@ -120,7 +148,7 @@ export function QuickRequestStepperModal({
                     colors={
                       isExpanded
                         ? [...gradients.glossyBlue]
-                        : ["#EDF5FF", "#DCEBFF"]
+                        : ["#EDF5FF", "#E4F0FF"]
                     }
                     style={styles.iconBadge}
                   >
@@ -177,18 +205,13 @@ export function QuickRequestStepperModal({
         })}
       </View>
 
-      <GlossyButton
-        title={ctaLabel}
-        variant="blue"
-        rightIcon="arrow-forward"
-        onPress={() => {
-          onCreateRequest({
-            service: activePreset.title,
-            budget: activeBudget,
-          });
-          onClose();
-        }}
-        style={{ marginTop: 14 }}
+      <GlossyInput
+        label="Quick Issue Summary"
+        optionalTag="(Optional)"
+        value={notes}
+        onChangeText={setNotes}
+        placeholder="Briefly describe what needs fixing..."
+        containerStyle={{ marginTop: 14, marginBottom: 4 }}
       />
     </SpringBottomSheet>
   );
@@ -202,7 +225,7 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     borderCurve: "continuous",
     overflow: "hidden",
-    borderWidth: 1.5,
+    borderWidth: 1,
   },
   optionExpanded: {
     borderColor: colors.brand.royal,
@@ -210,8 +233,8 @@ const styles = StyleSheet.create({
     ...shadows.card,
   },
   optionCollapsed: {
-    backgroundColor: "#F7FAFF",
-    borderColor: colors.brand.iceBorder,
+    backgroundColor: "#FFFFFF",
+    borderColor: colors.brand.glassStroke,
     paddingHorizontal: 14,
     paddingVertical: 13,
   },
@@ -229,13 +252,14 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: 15,
+    borderCurve: "continuous",
     alignItems: "center",
     justifyContent: "center",
     marginRight: 12,
   },
   optionTitle: {
     fontFamily: "Poppins-Bold",
-    fontSize: 15.5,
+    fontSize: 15,
     color: colors.brand.ink,
   },
   optionHint: {
@@ -247,8 +271,8 @@ const styles = StyleSheet.create({
     width: 22,
     height: 22,
     borderRadius: 11,
-    borderWidth: 2,
-    borderColor: colors.brand.iceBorderStrong,
+    borderWidth: 1.5,
+    borderColor: colors.brand.glassStrokeStrong,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -256,9 +280,9 @@ const styles = StyleSheet.create({
     borderColor: colors.brand.royal,
   },
   radioInner: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
+    width: 11,
+    height: 11,
+    borderRadius: 6,
     backgroundColor: colors.brand.royal,
   },
   stepperRow: {
@@ -268,7 +292,7 @@ const styles = StyleSheet.create({
     marginTop: 16,
     paddingTop: 12,
     borderTopWidth: 1,
-    borderTopColor: "rgba(22, 100, 246, 0.12)",
+    borderTopColor: "rgba(22, 100, 246, 0.10)",
   },
   stepperBtns: {
     flexDirection: "row",
@@ -276,12 +300,12 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   stepCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     backgroundColor: "#FFFFFF",
-    borderWidth: 1.5,
-    borderColor: colors.brand.iceBorder,
+    borderWidth: 1,
+    borderColor: colors.brand.glassStroke,
     alignItems: "center",
     justifyContent: "center",
     ...shadows.card,

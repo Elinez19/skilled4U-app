@@ -1,12 +1,13 @@
 import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { colors } from "../../../constants/theme";
+import { colors, shadows } from "../../../constants/theme";
 import { useMarketplace } from "../../../context/MarketplaceContext";
 import { useDynamicIsland } from "../../../motion/DynamicIslandContext";
 import { triggerSelectionHaptic } from "../../../motion/haptics";
 import { playMotionSound } from "../../../motion/sounds";
 import { GlossyButton } from "../../motion/GlossyButton";
 import { GlossySelectDropdown } from "../../motion/GlossyDropdownAction";
+import { GlossyCheckbox } from "../../motion/GlossyFormControls";
 import { BaseBottomSheet } from "../common/BaseBottomSheet";
 
 interface WithdrawFundsModalProps {
@@ -67,6 +68,7 @@ export function WithdrawFundsModal({
   const [amountStr, setAmountStr] = useState("25000");
   const [selectedBank, setSelectedBank] = useState(BANK_OPTIONS[0].id);
   const [speed, setSpeed] = useState("instant");
+  const [saveAsDefault, setSaveAsDefault] = useState(true);
 
   const amountNum = parseInt(amountStr.replace(/[^0-9]/g, ""), 10) || 0;
   const fee = speed === "instant" ? 50 : 0;
@@ -93,8 +95,17 @@ export function WithdrawFundsModal({
       onClose={onClose}
       title="Withdraw Earnings"
       subtitle={`Available: ₦${liveBalance.toLocaleString()}`}
-      scrollable
       maxHeight="88%"
+      footer={
+        <GlossyButton
+          title="Confirm Withdrawal"
+          rightBadge={`₦${netPayout.toLocaleString()}`}
+          variant="blue"
+          size="md"
+          rightIcon="arrow-forward"
+          onPress={handleWithdraw}
+        />
+      }
     >
       {/* Amount Input */}
       <Text style={styles.label}>Withdrawal Amount (₦)</Text>
@@ -105,35 +116,52 @@ export function WithdrawFundsModal({
           onChangeText={(t) => setAmountStr(t.replace(/[^0-9]/g, ""))}
           keyboardType="numeric"
           placeholder="0"
-          placeholderTextColor="#7C9BC7"
+          placeholderTextColor="#8AA6CC"
           style={styles.amountInput}
         />
       </View>
 
       {/* Preset Chips */}
-      <View className="flex-row gap-2 mb-4">
-        {PRESET_AMOUNTS.map((amt) => (
-          <Pressable
-            key={amt}
-            onPress={() => {
-              triggerSelectionHaptic();
-              playMotionSound("tick");
-              setAmountStr(String(amt));
-            }}
-            style={styles.presetPill}
-          >
-            <Text style={styles.presetText}>₦{(amt / 1000).toFixed(0)}k</Text>
-          </Pressable>
-        ))}
+      <View style={styles.presetRow}>
+        {PRESET_AMOUNTS.map((amt) => {
+          const active = amountNum === amt;
+          return (
+            <Pressable
+              key={amt}
+              onPress={() => {
+                triggerSelectionHaptic();
+                playMotionSound("tick");
+                setAmountStr(String(amt));
+              }}
+              style={[styles.presetPill, active && styles.presetActive]}
+            >
+              <Text
+                style={[styles.presetText, active && { color: "#FFFFFF" }]}
+              >
+                ₦{(amt / 1000).toFixed(0)}k
+              </Text>
+            </Pressable>
+          );
+        })}
         <Pressable
           onPress={() => {
             triggerSelectionHaptic();
             playMotionSound("tick");
             setAmountStr(String(liveBalance));
           }}
-          style={[styles.presetPill, styles.presetMax]}
+          style={[
+            styles.presetPill,
+            amountNum === liveBalance && styles.presetActive,
+          ]}
         >
-          <Text style={[styles.presetText, { color: "#FFFFFF" }]}>Max</Text>
+          <Text
+            style={[
+              styles.presetText,
+              amountNum === liveBalance && { color: "#FFFFFF" },
+            ]}
+          >
+            Max
+          </Text>
         </Pressable>
       </View>
 
@@ -165,12 +193,10 @@ export function WithdrawFundsModal({
         </View>
       </View>
 
-      <GlossyButton
-        title="Confirm Withdrawal"
-        variant="blue"
-        size="md"
-        rightIcon="arrow-forward"
-        onPress={handleWithdraw}
+      <GlossyCheckbox
+        label="Set this bank as my default payout account"
+        checked={saveAsDefault}
+        onToggle={setSaveAsDefault}
       />
     </BaseBottomSheet>
   );
@@ -186,13 +212,15 @@ const styles = StyleSheet.create({
   amountBox: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#F6FAFF",
-    borderWidth: 1.5,
-    borderColor: colors.brand.iceBorderStrong,
-    borderRadius: 20,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: colors.brand.glassStrokeStrong,
+    borderRadius: 22,
+    borderCurve: "continuous",
     paddingHorizontal: 16,
-    height: 58,
+    height: 60,
     marginBottom: 10,
+    ...shadows.card,
   },
   currencySign: {
     fontFamily: "Poppins-Bold",
@@ -205,19 +233,27 @@ const styles = StyleSheet.create({
     fontFamily: "Poppins-Bold",
     fontSize: 24,
     color: colors.brand.ink,
+    fontVariant: ["tabular-nums"],
+  },
+  presetRow: {
+    flexDirection: "row",
+    gap: 8,
+    marginBottom: 16,
   },
   presetPill: {
     flex: 1,
-    backgroundColor: colors.brand.iceTint,
+    backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: colors.brand.iceBorder,
-    borderRadius: 14,
-    paddingVertical: 8,
+    borderColor: colors.brand.glassStroke,
+    borderRadius: 999,
+    paddingVertical: 9,
     alignItems: "center",
+    ...shadows.card,
   },
-  presetMax: {
+  presetActive: {
     backgroundColor: colors.brand.royal,
     borderColor: colors.brand.royal,
+    ...shadows.blueGlow,
   },
   presetText: {
     fontFamily: "Poppins-SemiBold",
@@ -225,12 +261,13 @@ const styles = StyleSheet.create({
     color: colors.brand.royal,
   },
   summaryCard: {
-    backgroundColor: "#F6FAFF",
-    borderRadius: 18,
-    borderWidth: 1.5,
-    borderColor: colors.brand.iceBorder,
-    padding: 14,
-    marginBottom: 16,
+    backgroundColor: colors.brand.iceTint,
+    borderRadius: 22,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    borderColor: colors.brand.glassStroke,
+    padding: 15,
+    marginBottom: 14,
     gap: 6,
   },
   summaryRow: {
@@ -247,6 +284,7 @@ const styles = StyleSheet.create({
     fontFamily: "Poppins-SemiBold",
     fontSize: 12.5,
     color: colors.brand.ink,
+    fontVariant: ["tabular-nums"],
   },
   summaryBold: {
     fontFamily: "Poppins-Bold",
@@ -255,7 +293,8 @@ const styles = StyleSheet.create({
   },
   summaryBlue: {
     fontFamily: "Poppins-Bold",
-    fontSize: 16,
+    fontSize: 17,
     color: colors.brand.royal,
+    fontVariant: ["tabular-nums"],
   },
 });

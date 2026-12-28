@@ -5,6 +5,7 @@ export * from "./GlossyBackdrop";
 export * from "./GlossyButton";
 export * from "./GlossyCard";
 export * from "./GlossyDropdownAction";
+export * from "./GlossyFormControls";
 export * from "./GlossyTopDrawer";
 export * from "./InteractiveDeck";
 export * from "./OrbitalModeDial";

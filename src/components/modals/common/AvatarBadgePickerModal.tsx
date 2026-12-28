@@ -1,7 +1,14 @@
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import React, { useEffect, useState } from "react";
-import { Image, ImageSourcePropType, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Image,
+  ImageSourcePropType,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import Animated, {
   useAnimatedStyle,
   useReducedMotion,
@@ -28,15 +35,15 @@ export interface AvatarBadgeOption {
 
 export const AVATAR_BADGE_OPTIONS: AvatarBadgeOption[] = [
   { id: "emeka", label: "Pro Emeka", image: images.artisanEmeka, gradient: gradients.glossyBlue },
-  { id: "aisha", label: "Pro Aisha", image: images.artisanAisha, gradient: gradients.glossySky },
-  { id: "tunde", label: "Pro Tunde", image: images.artisanTunde, gradient: gradients.glossyCobalt },
+  { id: "aisha", label: "Pro Aisha", image: images.artisanAisha, gradient: gradients.glossyBlue },
+  { id: "tunde", label: "Pro Tunde", image: images.artisanTunde, gradient: gradients.glossyBlue },
   { id: "shield", label: "Verified", icon: "shield-checkmark", gradient: gradients.glossyBlue },
-  { id: "flash", label: "Express", icon: "flash", gradient: gradients.glossySky },
-  { id: "star", label: "Top Rated", icon: "star", gradient: gradients.glossyCobalt },
-  { id: "wrench", label: "Craft Pro", icon: "construct", gradient: gradients.glossyCobalt },
+  { id: "flash", label: "Express", icon: "flash", gradient: gradients.glossyBlue },
+  { id: "star", label: "Top Rated", icon: "star", gradient: gradients.glossyBlue },
+  { id: "wrench", label: "Craft Pro", icon: "construct", gradient: gradients.glossyBlue },
   { id: "home", label: "Home VIP", icon: "home", gradient: gradients.glossyBlue },
-  { id: "diamond", label: "Elite", icon: "diamond", gradient: gradients.glossySky },
-  { id: "heart", label: "Trusted", icon: "heart", gradient: gradients.glossyCobalt },
+  { id: "diamond", label: "Elite", icon: "diamond", gradient: gradients.glossyBlue },
+  { id: "heart", label: "Trusted", icon: "heart", gradient: gradients.glossyBlue },
 ];
 
 interface AvatarBadgePickerModalProps {
@@ -46,8 +53,6 @@ interface AvatarBadgePickerModalProps {
   onConfirm: (option: AvatarBadgeOption) => void;
 }
 
-// Interactive sticker/avatar picker bottom sheet inspired by the reference video (00:09–00:13).
-// Features a live spring-bouncing preview badge and 2x5 selectable grid with check overlays.
 export function AvatarBadgePickerModal({
   visible,
   selectedId,
@@ -100,12 +105,24 @@ export function AvatarBadgePickerModal({
   }));
 
   return (
-    <SpringBottomSheet visible={visible} onClose={onClose} maxHeight="78%">
-      <View style={styles.headerCenter}>
-        <Text style={styles.title}>Pick your badge</Text>
-        <Text style={styles.subtitle}>Change your Skilled4U avatar anytime</Text>
-      </View>
-
+    <SpringBottomSheet
+      visible={visible}
+      onClose={onClose}
+      title="Pick Your Badge"
+      subtitle="Change your Skilled4U avatar anytime"
+      maxHeight="82%"
+      footer={
+        <GlossyButton
+          title="Use This Badge"
+          variant="blue"
+          rightIcon="checkmark"
+          onPress={() => {
+            onConfirm(selectedOption);
+            onClose();
+          }}
+        />
+      }
+    >
       {/* Live Bouncing Hero Preview */}
       <View style={styles.previewStage}>
         <Animated.View style={[styles.previewBadge, previewStyle]}>
@@ -177,45 +194,22 @@ export function AvatarBadgePickerModal({
           );
         })}
       </View>
-
-      <GlossyButton
-        title="Use this badge"
-        variant="blue"
-        onPress={() => {
-          onConfirm(selectedOption);
-          onClose();
-        }}
-        style={{ marginTop: 18 }}
-      />
     </SpringBottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  headerCenter: {
-    alignItems: "center",
-    marginBottom: 14,
-  },
-  title: {
-    fontFamily: "Poppins-Bold",
-    fontSize: 21,
-    color: colors.brand.ink,
-  },
-  subtitle: {
-    fontFamily: "Poppins-Regular",
-    fontSize: 13,
-    color: colors.brand.slate,
-  },
   previewStage: {
     alignItems: "center",
     justifyContent: "center",
     marginBottom: 20,
+    marginTop: 4,
   },
   previewBadge: {
     width: 112,
     height: 112,
     borderRadius: 56,
-    borderWidth: 4,
+    borderWidth: 3.5,
     borderColor: "#FFFFFF",
     alignItems: "center",
     justifyContent: "center",
@@ -230,7 +224,7 @@ const styles = StyleSheet.create({
     marginTop: 10,
     backgroundColor: colors.brand.iceTint,
     borderWidth: 1,
-    borderColor: colors.brand.iceBorder,
+    borderColor: colors.brand.glassStroke,
     paddingHorizontal: 14,
     paddingVertical: 4,
     borderRadius: 999,
@@ -249,20 +243,21 @@ const styles = StyleSheet.create({
   gridCell: {
     width: "18.5%",
     aspectRatio: 1,
-    borderRadius: 18,
+    borderRadius: 20,
+    borderCurve: "continuous",
     alignItems: "center",
     justifyContent: "center",
     position: "relative",
   },
   gridCellActive: {
     backgroundColor: colors.brand.iceTint,
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderColor: colors.brand.royal,
   },
   gridCellIdle: {
-    backgroundColor: "#F6FAFF",
+    backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: colors.brand.iceBorder,
+    borderColor: colors.brand.glassStroke,
   },
   cellCircle: {
     width: 44,

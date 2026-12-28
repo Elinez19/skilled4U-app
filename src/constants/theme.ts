@@ -22,6 +22,10 @@ export const colors = {
     iceBorderStrong: "#B8D8FF",
     white: "#FFFFFF",
     glassWhite: "rgba(255, 255, 255, 0.94)",
+    glassMist: "rgba(255, 255, 255, 0.86)",
+    glassRim: "rgba(255, 255, 255, 0.88)",
+    glassStroke: "rgba(22, 100, 246, 0.11)",
+    glassStrokeStrong: "rgba(22, 100, 246, 0.22)",
     glassSpecular: "rgba(255, 255, 255, 0.78)",
   },
   // Legacy keys mapped strictly into pure blue & white
@@ -60,27 +64,27 @@ export const colors = {
 } as const;
 
 export const gradients = {
-  onboardingCanvas: ["#BBD8FF", "#DCEBFF", "#F4F9FF", "#FFFFFF"] as const,
-  appCanvas: ["#E4F0FF", "#F3F8FF", "#FFFFFF"] as const,
-  glossyBlue: ["#3D98FF", "#1664F6", "#0B4CD6"] as const,
-  glossySky: ["#52CCFF", "#2E8BFF", "#1664F6"] as const,
-  glossyMidnight: ["#1D6FF2", "#0B4CD6", "#083AA8"] as const,
-  glossyWhite: ["#FFFFFF", "#F8FBFF", "#EDF5FF"] as const,
-  glossyCobalt: ["#2563EB", "#1664F6", "#083AA8"] as const,
-  glossyIce: ["#FFFFFF", "#F0F7FF", "#DCEBFF"] as const,
+  onboardingCanvas: ["#D6E8FF", "#EAF3FF", "#F7FAFF", "#FFFFFF"] as const,
+  appCanvas: ["#E8F2FF", "#F5F9FF", "#FFFFFF"] as const,
+  glossyBlue: ["#3B8BFF", "#1664F6", "#1155DC"] as const,
+  glossySky: ["#3B8BFF", "#1664F6", "#1155DC"] as const,
+  glossyMidnight: ["#2B7BFF", "#1664F6", "#0E4FD0"] as const,
+  glossyWhite: ["#FFFFFF", "#FAFCFF", "#F0F6FF"] as const,
+  glossyCobalt: ["#2B7BFF", "#1664F6", "#0E4FD0"] as const,
+  glossyIce: ["#FFFFFF", "#F4F8FF", "#E8F2FF"] as const,
   specularSheen: [
-    "rgba(255,255,255,0.48)",
+    "rgba(255,255,255,0.42)",
     "rgba(255,255,255,0.08)",
     "rgba(255,255,255,0)",
   ] as const,
 } as const;
 
 export const radius = {
-  sm: 12,
-  md: 16,
-  lg: 22,
+  sm: 14,
+  md: 20,
+  lg: 24,
   xl: 28,
-  xxl: 34,
+  xxl: 36,
   full: 9999,
 } as const;
 
@@ -97,19 +101,19 @@ export const shadows = {
   card: Platform.select({
     ios: {
       shadowColor: "#1664F6",
-      shadowOffset: { width: 0, height: 8 },
-      shadowOpacity: 0.08,
-      shadowRadius: 18,
+      shadowOffset: { width: 0, height: 10 },
+      shadowOpacity: 0.06,
+      shadowRadius: 24,
     },
     android: { elevation: 3 },
     default: {},
   }),
   raised: Platform.select({
     ios: {
-      shadowColor: "#0B4CD6",
-      shadowOffset: { width: 0, height: 12 },
-      shadowOpacity: 0.14,
-      shadowRadius: 24,
+      shadowColor: "#1664F6",
+      shadowOffset: { width: 0, height: 14 },
+      shadowOpacity: 0.11,
+      shadowRadius: 28,
     },
     android: { elevation: 6 },
     default: {},
@@ -118,30 +122,30 @@ export const shadows = {
     ios: {
       shadowColor: "#1664F6",
       shadowOffset: { width: 0, height: 10 },
-      shadowOpacity: 0.26,
-      shadowRadius: 20,
+      shadowOpacity: 0.24,
+      shadowRadius: 22,
     },
-    android: { elevation: 8 },
+    android: { elevation: 7 },
     default: {},
   }),
   midnight: Platform.select({
     ios: {
-      shadowColor: "#083AA8",
+      shadowColor: "#1664F6",
       shadowOffset: { width: 0, height: 10 },
-      shadowOpacity: 0.24,
-      shadowRadius: 18,
+      shadowOpacity: 0.22,
+      shadowRadius: 20,
     },
     android: { elevation: 6 },
     default: {},
   }),
   floatingBar: Platform.select({
     ios: {
-      shadowColor: "#0B4CD6",
-      shadowOffset: { width: 0, height: 10 },
-      shadowOpacity: 0.12,
-      shadowRadius: 22,
+      shadowColor: "#1664F6",
+      shadowOffset: { width: 0, height: 12 },
+      shadowOpacity: 0.1,
+      shadowRadius: 26,
     },
-    android: { elevation: 10 },
+    android: { elevation: 9 },
     default: {},
   }),
 } as const;

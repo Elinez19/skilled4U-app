@@ -1,13 +1,23 @@
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, LayoutChangeEvent, StyleProp, StyleSheet, Text, View, ViewStyle } from "react-native";
+import {
+  ActivityIndicator,
+  LayoutChangeEvent,
+  StyleProp,
+  StyleSheet,
+  Text,
+  View,
+  ViewStyle,
+} from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   interpolate,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withRepeat,
+  withSequence,
   withSpring,
   withTiming,
 } from "react-native-reanimated";
@@ -28,6 +38,7 @@ interface SlideToConfirmProps {
   loadingLabel?: string;
   doneLabel?: string;
   status?: SlideConfirmStatus;
+  disabled?: boolean;
   onConfirm: () => void;
   onProgressChange?: (progress: number) => void;
   variant?: "blue" | "midnight" | "glass";
@@ -36,16 +47,15 @@ interface SlideToConfirmProps {
   resetAfterConfirm?: boolean;
 }
 
-const THUMB_SIZE = 46;
+const THUMB_SIZE = 48;
 const TRACK_PADDING = 5;
 
-// Tactile physical slide-to-confirm pill inspired by the reference video (00:14, 00:34–00:36).
-// Runs 100% on the UI thread via Gesture.Pan() with threshold detent haptics and spring snap.
 export function SlideToConfirm({
   label,
   loadingLabel = "Confirming...",
-  doneLabel = "Completed",
+  doneLabel = "Confirmed",
   status = "idle",
+  disabled = false,
   onConfirm,
   onProgressChange,
   variant = "blue",
@@ -57,6 +67,7 @@ export function SlideToConfirm({
   const [trackWidth, setTrackWidth] = useState(260);
   const translateX = useSharedValue(0);
   const crossedThreshold = useSharedValue(false);
+  const chevronPulse = useSharedValue(0);
 
   const maxSlide = Math.max(trackWidth - THUMB_SIZE - TRACK_PADDING * 2, 1);
 
@@ -68,6 +79,23 @@ export function SlideToConfirm({
       translateX.set(withSpring(maxSlide, MOTION_SPRINGS.clamped));
     }
   }, [crossedThreshold, maxSlide, status, translateX]);
+
+  useEffect(() => {
+    if (status === "idle" && !disabled && !reducedMotion) {
+      chevronPulse.set(
+        withRepeat(
+          withSequence(
+            withTiming(1, { duration: 950, easing: MOTION_CURVES.easeInOut }),
+            withTiming(0, { duration: 950, easing: MOTION_CURVES.easeInOut })
+          ),
+          -1,
+          false
+        )
+      );
+    } else {
+      chevronPulse.set(0);
+    }
+  }, [chevronPulse, disabled, reducedMotion, status]);
 
   const handleLayout = (e: LayoutChangeEvent) => {
     const w = e.nativeEvent.layout.width;
@@ -91,7 +119,7 @@ export function SlideToConfirm({
   };
 
   const pan = Gesture.Pan()
-    .enabled(status === "idle")
+    .enabled(status === "idle" && !disabled)
     .activeOffsetX([-6, 6])
     .onBegin(() => {
       "worklet";
@@ -148,36 +176,29 @@ export function SlideToConfirm({
     const widthVal = translateX.get() + THUMB_SIZE + TRACK_PADDING;
     return {
       width: Math.min(trackWidth, Math.max(THUMB_SIZE + TRACK_PADDING, widthVal)),
-      opacity: interpolate(translateX.get(), [0, 12, maxSlide], [0.22, 0.9, 1]),
+      opacity: interpolate(translateX.get(), [0, 14, maxSlide], [0.16, 0.92, 1]),
     };
   });
 
   const labelStyle = useAnimatedStyle(() => ({
     opacity:
       status === "idle"
-        ? interpolate(translateX.get(), [0, maxSlide * 0.65], [1, 0.25])
+        ? interpolate(translateX.get(), [0, maxSlide * 0.65], [1, 0.2])
         : withTiming(1, { duration: 180, easing: MOTION_CURVES.easeOut }),
   }));
 
-  const isGlass = variant === "glass";
-  const trackBg =
-    variant === "midnight"
-      ? "rgba(6, 19, 40, 0.9)"
-      : isGlass
-        ? "rgba(255, 255, 255, 0.24)"
-        : "#EAF3FF";
+  const chevronStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: chevronPulse.get() * 4 }],
+    opacity: 0.45 + chevronPulse.get() * 0.5,
+  }));
 
-  const fillColors =
-    status === "done"
-      ? ([...gradients.glossyBlue] as [string, string, ...string[]])
-      : variant === "midnight"
-        ? ([...gradients.glossyBlue] as [string, string, ...string[]])
-        : ([...gradients.glossySky] as [string, string, ...string[]]);
+  const isGlass = variant === "glass";
+  const trackBg = isGlass ? "rgba(255, 255, 255, 0.24)" : "#EDF4FF";
+
+  const fillColors: [string, string, ...string[]] = [...gradients.glossyBlue];
 
   const textColor =
-    status === "done" || variant === "midnight" || isGlass
-      ? "#FFFFFF"
-      : colors.brand.ink;
+    status === "done" || isGlass ? "#FFFFFF" : colors.brand.ink;
 
   const displayText =
     status === "done"
@@ -192,17 +213,17 @@ export function SlideToConfirm({
       style={[
         styles.track,
         {
+          opacity: disabled ? 0.52 : 1,
           backgroundColor: trackBg,
           borderColor: isGlass
-            ? "rgba(255, 255, 255, 0.42)"
-            : variant === "midnight"
-              ? "rgba(96, 165, 250, 0.28)"
-              : colors.brand.iceBorderStrong,
+            ? "rgba(255, 255, 255, 0.45)"
+            : colors.brand.glassStrokeStrong,
         },
+        !isGlass && shadows.card,
         style,
       ]}
     >
-      {/* Dynamic progressive glossy track fill */}
+      {/* Progressive glossy blue fill */}
       <Animated.View pointerEvents="none" style={[styles.fillOverlay, fillStyle]}>
         <LinearGradient
           colors={fillColors}
@@ -218,16 +239,18 @@ export function SlideToConfirm({
           {displayText}
         </Text>
         {status === "idle" ? (
-          <Ionicons
-            name="chevron-forward"
-            size={15}
-            color={textColor}
-            style={{ marginLeft: 4, opacity: 0.7 }}
-          />
+          <Animated.View style={chevronStyle}>
+            <Ionicons
+              name="chevron-forward"
+              size={16}
+              color={textColor}
+              style={{ marginLeft: 5 }}
+            />
+          </Animated.View>
         ) : null}
       </Animated.View>
 
-      {/* Draggable glossy circular thumb */}
+      {/* Draggable luminous circular thumb */}
       <GestureDetector gesture={pan}>
         <Animated.View style={[styles.thumb, thumbStyle]}>
           <LinearGradient
@@ -235,12 +258,19 @@ export function SlideToConfirm({
               status === "done"
                 ? [...gradients.glossyBlue]
                 : isGlass
-                  ? ["#FFFFFF", "#EDF5FF"]
+                  ? ["#FFFFFF", "#F2F7FF"]
                   : [...gradients.glossyBlue]
             }
-            start={{ x: 0.2, y: 0 }}
-            end={{ x: 0.8, y: 1 }}
+            start={{ x: 0.15, y: 0 }}
+            end={{ x: 0.85, y: 1 }}
             style={StyleSheet.absoluteFill}
+          />
+          <LinearGradient
+            colors={["rgba(255,255,255,0.4)", "rgba(255,255,255,0)"]}
+            start={{ x: 0.5, y: 0 }}
+            end={{ x: 0.5, y: 1 }}
+            pointerEvents="none"
+            style={styles.thumbGloss}
           />
           {status === "loading" ? (
             <ActivityIndicator
@@ -250,7 +280,7 @@ export function SlideToConfirm({
           ) : (
             <Ionicons
               name={status === "done" ? "checkmark" : icon}
-              size={20}
+              size={21}
               color={
                 status === "done"
                   ? "#FFFFFF"
@@ -270,7 +300,8 @@ const styles = StyleSheet.create({
   track: {
     height: THUMB_SIZE + TRACK_PADDING * 2,
     borderRadius: 999,
-    borderWidth: 1.5,
+    borderCurve: "continuous",
+    borderWidth: 1,
     padding: TRACK_PADDING,
     justifyContent: "center",
     overflow: "hidden",
@@ -303,8 +334,15 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
-    borderWidth: 1.5,
-    borderColor: "rgba(255, 255, 255, 0.7)",
+    borderWidth: 1,
+    borderColor: "rgba(255, 255, 255, 0.72)",
     ...shadows.blueGlow,
+  },
+  thumbGloss: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    height: "52%",
   },
 });

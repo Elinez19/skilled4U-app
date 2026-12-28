@@ -1,14 +1,16 @@
 import { Ionicons } from "@expo/vector-icons";
 import React, { useRef, useState } from "react";
 import {
+  Pressable,
+  StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from "react-native";
 import Toast from "react-native-toast-message";
-import { BaseBottomSheet } from "../common/BaseBottomSheet";
+import { colors, shadows } from "../../../constants/theme";
 import { GlossyButton } from "../../motion/GlossyButton";
+import { BaseBottomSheet } from "../common/BaseBottomSheet";
 
 interface JobCompletionModalProps {
   visible: boolean;
@@ -21,9 +23,7 @@ interface JobCompletionModalProps {
 
 export function JobCompletionModal({
   visible,
-  jobTitle = "Plumbing Service",
   clientName = "Aisha Bello",
-  expectedPin = "5842",
   onClose,
   onSuccessCompletion,
 }: JobCompletionModalProps) {
@@ -40,12 +40,12 @@ export function JobCompletionModal({
       return;
     }
 
-    // For demo/teaching, accept either expectedPin or any 4 digit code
     Toast.show({
       type: "success",
-      text1: "Job Completed! 🎉",
-      text2: "₦15,000 has been released to your Artisan Wallet.",
+      text1: "Job Completed!",
+      text2: "Escrow payment has been released to your Artisan Wallet.",
     });
+    setPin("");
     onSuccessCompletion();
     onClose();
   };
@@ -56,33 +56,37 @@ export function JobCompletionModal({
       onClose={onClose}
       title="Verify Job Completion"
       subtitle={`Service for ${clientName}`}
-      scrollable
       maxHeight="80%"
+      footer={
+        <GlossyButton
+          title="Verify & Release Payment"
+          variant="blue"
+          size="md"
+          rightIcon="shield-checkmark-outline"
+          disabled={pin.length < 4}
+          onPress={handleVerify}
+        />
+      }
     >
-      <View className="items-center my-3">
-        <View className="w-16 h-16 rounded-full bg-[#EDF5FF] items-center justify-center mb-2 border-2 border-[#1664F6]">
-          <Ionicons name="shield-checkmark" size={32} color="#1664F6" />
+      <View style={styles.centerHero}>
+        <View style={styles.shieldCircle}>
+          <Ionicons
+            name="shield-checkmark"
+            size={32}
+            color={colors.brand.royal}
+          />
         </View>
-        <Text
-          className="text-[16px] text-[#003B73] text-center"
-          style={{ fontFamily: "Poppins-Bold" }}
-        >
-          Enter Client Completion Code
-        </Text>
-        <Text
-          className="text-[12.5px] text-[#5B7C99] text-center max-w-[85%] mt-1"
-          style={{ fontFamily: "Poppins-Regular" }}
-        >
+        <Text style={styles.heroTitle}>Enter Client Completion Code</Text>
+        <Text style={styles.heroSub}>
           Ask {clientName} for the 4-digit security code displayed on their live
           booking tracking screen.
         </Text>
       </View>
 
-      {/* Hidden/Direct Input + 4 Digit Boxes */}
-      <TouchableOpacity
-        activeOpacity={1}
+      {/* 4 Digit Boxes */}
+      <Pressable
         onPress={() => inputRef.current?.focus()}
-        className="flex-row justify-center space-x-3 my-4"
+        style={styles.pinRow}
       >
         {[0, 1, 2, 3].map((idx) => {
           const digit = pin[idx] || "";
@@ -90,54 +94,125 @@ export function JobCompletionModal({
           return (
             <View
               key={idx}
-              className={`w-14 h-14 rounded-2xl items-center justify-center border-2 mx-1.5 ${
-                digit
-                  ? "bg-[#F0F9FF] border-primary"
-                  : isCurrent
-                  ? "bg-white border-primary"
-                  : "bg-[#F8FCFF] border-[#D6ECFA]"
-              }`}
+              style={[
+                styles.pinBox,
+                (digit || isCurrent) && styles.pinBoxActive,
+              ]}
             >
-              <Text
-                className="text-[24px] text-[#003B73]"
-                style={{ fontFamily: "Poppins-Bold" }}
-              >
-                {digit}
-              </Text>
+              <Text style={styles.pinDigit}>{digit}</Text>
             </View>
           );
         })}
-      </TouchableOpacity>
+      </Pressable>
 
       <TextInput
         ref={inputRef}
         value={pin}
         onChangeText={(text) => {
-          if (text.length <= 4) setPin(text);
+          const cleaned = text.replace(/[^0-9]/g, "");
+          if (cleaned.length <= 4) setPin(cleaned);
         }}
         keyboardType="number-pad"
         maxLength={4}
-        className="opacity-0 h-0 w-0"
+        style={styles.hiddenInput}
       />
 
-      <View className="bg-[#FAFDFE] border border-[#DCEFFB] p-3 rounded-2xl mb-5 flex-row items-center">
-        <Ionicons name="information-circle-outline" size={18} color="#00A8E8" />
-        <Text
-          className="text-[11.5px] text-[#5B7C99] ml-2 flex-1"
-          style={{ fontFamily: "Poppins-Regular" }}
-        >
+      <View style={styles.infoBox}>
+        <Ionicons
+          name="information-circle-outline"
+          size={19}
+          color={colors.brand.royal}
+        />
+        <Text style={styles.infoText}>
           Entering this code confirms the client has inspected and approved the
           workmanship.
         </Text>
       </View>
-
-      {/* Submit Button */}
-      <GlossyButton
-        title="Verify & Release Payment"
-        variant="blue"
-        size="md"
-        onPress={handleVerify}
-      />
     </BaseBottomSheet>
   );
 }
+
+const styles = StyleSheet.create({
+  centerHero: {
+    alignItems: "center",
+    marginVertical: 8,
+  },
+  shieldCircle: {
+    width: 66,
+    height: 66,
+    borderRadius: 33,
+    backgroundColor: colors.brand.iceTint,
+    borderWidth: 1.5,
+    borderColor: colors.brand.royal,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 12,
+    ...shadows.card,
+  },
+  heroTitle: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 16.5,
+    color: colors.brand.ink,
+    textAlign: "center",
+  },
+  heroSub: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 12.5,
+    lineHeight: 19,
+    color: colors.brand.slate,
+    textAlign: "center",
+    maxWidth: "88%",
+    marginTop: 4,
+  },
+  pinRow: {
+    flexDirection: "row",
+    justifyContent: "center",
+    gap: 12,
+    marginVertical: 20,
+  },
+  pinBox: {
+    width: 58,
+    height: 60,
+    borderRadius: 20,
+    borderCurve: "continuous",
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1.5,
+    borderColor: colors.brand.glassStroke,
+    alignItems: "center",
+    justifyContent: "center",
+    ...shadows.card,
+  },
+  pinBoxActive: {
+    backgroundColor: colors.brand.iceTint,
+    borderColor: colors.brand.royal,
+  },
+  pinDigit: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 24,
+    color: colors.brand.ink,
+    fontVariant: ["tabular-nums"],
+  },
+  hiddenInput: {
+    opacity: 0,
+    height: 0,
+    width: 0,
+  },
+  infoBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: colors.brand.iceTint,
+    borderWidth: 1,
+    borderColor: colors.brand.glassStroke,
+    borderRadius: 18,
+    borderCurve: "continuous",
+    padding: 13,
+  },
+  infoText: {
+    flex: 1,
+    marginLeft: 9,
+    fontFamily: "Poppins-Regular",
+    fontSize: 12,
+    lineHeight: 17.5,
+    color: colors.brand.slate,
+  },
+});

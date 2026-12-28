@@ -321,10 +321,12 @@ export default function LiveBookingTrackingScreen() {
                   setCelebrateTick((t) => t + 1);
                   showIsland({
                     title: "Job Completed!",
-                    subtitle: "Escrow released safely",
+                    subtitle: "Rate your pro & release escrow",
                     tone: "reward",
                   });
-                  router.replace("/(tabs)/jobs");
+                  router.replace(
+                    `/booking/rate?bookingId=${encodeURIComponent(liveBooking?.id || "")}` as any
+                  );
                 }
               }}
             />
@@ -427,10 +429,11 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     backgroundColor: "rgba(255,255,255,0.98)",
-    borderTopLeftRadius: 34,
-    borderTopRightRadius: 34,
-    borderTopWidth: 1.5,
-    borderColor: colors.brand.iceBorder,
+    borderTopLeftRadius: 36,
+    borderTopRightRadius: 36,
+    borderCurve: "continuous",
+    borderTopWidth: 1,
+    borderColor: colors.brand.glassStroke,
     paddingHorizontal: 20,
     paddingTop: 12,
     ...shadows.raised,
@@ -439,7 +442,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 5,
     borderRadius: 99,
-    backgroundColor: colors.brand.iceBorderStrong,
+    backgroundColor: "rgba(22, 100, 246, 0.22)",
     alignSelf: "center",
     marginBottom: 14,
   },
@@ -450,9 +453,10 @@ const styles = StyleSheet.create({
   },
   pinBadge: {
     backgroundColor: colors.brand.iceTint,
-    borderRadius: 16,
-    borderWidth: 1.5,
-    borderColor: colors.brand.iceBorderStrong,
+    borderRadius: 18,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    borderColor: colors.brand.glassStrokeStrong,
     paddingHorizontal: 14,
     paddingVertical: 7,
     alignItems: "center",
@@ -492,10 +496,11 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: "#F6FAFF",
-    borderRadius: 20,
+    borderRadius: 22,
+    borderCurve: "continuous",
     borderWidth: 1,
-    borderColor: colors.brand.iceBorder,
-    padding: 12,
+    borderColor: colors.brand.glassStroke,
+    padding: 13,
   },
   proAvatar: {
     width: 48,
@@ -515,13 +520,14 @@ const styles = StyleSheet.create({
     color: colors.brand.slate,
   },
   commCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     backgroundColor: "#FFFFFF",
-    borderWidth: 1.5,
-    borderColor: colors.brand.iceBorder,
+    borderWidth: 1,
+    borderColor: colors.brand.glassStroke,
     alignItems: "center",
     justifyContent: "center",
+    ...shadows.card,
   },
 });

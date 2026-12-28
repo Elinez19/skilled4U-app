@@ -13,6 +13,7 @@ import {
   View,
 } from "react-native";
 import { colors, gradients, shadows } from "../../constants/theme";
+import { useBookingFlow } from "../../context/BookingFlowContext";
 import { AppNotification, useMarketplace } from "../../context/MarketplaceContext";
 import { ARTISAN_JOB_REQUESTS, Artisan, ARTISANS } from "../../data/artisans";
 import { Category, CUSTOMER_ONBOARDING_SERVICES } from "../../data/categories";
@@ -25,14 +26,11 @@ import {
   AVATAR_BADGE_OPTIONS,
   AvatarBadgeOption,
   AvatarBadgePickerModal,
-  BookingScheduleData,
-  BookingSummaryModal,
   DEFAULT_SMART_FILTERS,
   EmergencyUrgentModal,
   NotificationDetailModal,
   NotificationPreferencesModal,
   PromoOffersModal,
-  ScheduleBookingModal,
   SmartFilterModal,
   SmartFilterState,
 } from "../modals";
@@ -94,6 +92,7 @@ export function CustomerHomeView({
   onSwitchRole,
 }: CustomerHomeViewProps) {
   const { showIsland } = useDynamicIsland();
+  const { startBooking } = useBookingFlow();
   const {
     categories,
     artisans,
@@ -116,9 +115,6 @@ export function CustomerHomeView({
     useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [filters, setFilters] = useState<SmartFilterState>(DEFAULT_SMART_FILTERS);
-  const [bookingArtisan, setBookingArtisan] = useState<Artisan | null>(null);
-  const [bookingScheduleData, setBookingScheduleData] =
-    useState<BookingScheduleData | null>(null);
 
   // Modals
   const [showNotifDrawer, setShowNotifDrawer] = useState(false);
@@ -659,7 +655,8 @@ export function CustomerHomeView({
                     onPress={() => {
                       triggerLightHaptic();
                       playMotionSound("tap");
-                      setBookingArtisan(artisan);
+                      startBooking(artisan, { address: locationTitle });
+                      router.push("/booking" as any);
                     }}
                     style={styles.photoBookPill}
                   >
@@ -1047,33 +1044,6 @@ export function CustomerHomeView({
         visible={showUrgentModal}
         onClose={() => setShowUrgentModal(false)}
       />
-
-      <ScheduleBookingModal
-        visible={!!bookingArtisan}
-        artisan={bookingArtisan}
-        defaultAddress={locationTitle}
-        onClose={() => setBookingArtisan(null)}
-        onProceedToSummary={(data) => {
-          setBookingArtisan(null);
-          setBookingScheduleData(data);
-        }}
-      />
-
-      <BookingSummaryModal
-        visible={!!bookingScheduleData}
-        data={bookingScheduleData}
-        onClose={() => setBookingScheduleData(null)}
-        onBookingConfirmed={() => {
-          setBookingScheduleData(null);
-          setCelebrateTick((t) => t + 1);
-          showIsland({
-            title: "Booking Confirmed!",
-            subtitle: "Artisan dispatched • Live tracking ready",
-            tone: "reward",
-          });
-          router.push(`/booking-tracking/${ARTISANS[0].id}` as any);
-        }}
-      />
     </View>
   );
 }
@@ -1180,10 +1150,11 @@ const styles = StyleSheet.create({
     marginBottom: 18,
   },
   commandTopCap: {
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
-    paddingHorizontal: 15,
-    paddingTop: 13,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    borderCurve: "continuous",
+    paddingHorizontal: 16,
+    paddingTop: 14,
     paddingBottom: 24,
     ...shadows.blueGlow,
   },
@@ -1233,17 +1204,18 @@ const styles = StyleSheet.create({
   },
   commandWhiteDeck: {
     marginTop: -14,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 24,
-    borderWidth: 1.5,
-    borderColor: colors.brand.iceBorder,
-    padding: 12,
+    backgroundColor: "rgba(255, 255, 255, 0.98)",
+    borderRadius: 26,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    borderColor: colors.brand.glassStroke,
+    padding: 13,
     ...shadows.raised,
   },
   searchInputRow: {
     flexDirection: "row",
     alignItems: "center",
-    height: 44,
+    height: 46,
     paddingHorizontal: 6,
     marginBottom: 10,
   },
@@ -1251,9 +1223,10 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 14,
+    borderCurve: "continuous",
     backgroundColor: colors.brand.iceTint,
     borderWidth: 1,
-    borderColor: colors.brand.iceBorder,
+    borderColor: colors.brand.glassStroke,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1265,10 +1238,10 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: "#F5F9FF",
-    borderRadius: 14,
+    borderRadius: 999,
     borderWidth: 1,
-    borderColor: colors.brand.iceBorder,
-    paddingHorizontal: 12,
+    borderColor: colors.brand.glassStroke,
+    paddingHorizontal: 13,
     paddingVertical: 8,
     gap: 6,
   },

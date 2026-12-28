@@ -1,11 +1,10 @@
 import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { colors } from "../../../constants/theme";
-import {
-  GlossySelectDropdown,
-  GlossySplitDropdown,
-} from "../../motion/GlossyDropdownAction";
+import { GlossyButton } from "../../motion/GlossyButton";
+import { GlossySelectDropdown } from "../../motion/GlossyDropdownAction";
+import { GlossyCheckbox, GlossyInput } from "../../motion/GlossyFormControls";
 import { BaseBottomSheet } from "../common/BaseBottomSheet";
 
 interface CancelBookingModalProps {
@@ -50,6 +49,7 @@ export function CancelBookingModal({
 }: CancelBookingModalProps) {
   const [reason, setReason] = useState(CANCEL_REASONS[0].id);
   const [note, setNote] = useState("");
+  const [refundToWallet, setRefundToWallet] = useState(true);
 
   return (
     <BaseBottomSheet
@@ -57,15 +57,36 @@ export function CancelBookingModal({
       onClose={onClose}
       title="Cancel Booking"
       subtitle={`Scheduled with ${artisanName}`}
-      maxHeight="76%"
+      maxHeight="82%"
+      footer={
+        <View style={styles.footerStack}>
+          <GlossyButton
+            title="Confirm Cancellation"
+            variant="blue"
+            size="md"
+            rightIcon="close-circle-outline"
+            onPress={() => {
+              onConfirmCancel(note.trim() ? `${reason}: ${note.trim()}` : reason);
+              setNote("");
+            }}
+          />
+          <GlossyButton
+            title="Keep This Booking"
+            variant="whiteBlue"
+            size="sm"
+            onPress={onClose}
+          />
+        </View>
+      }
     >
       <View style={styles.noticeCard}>
-        <Ionicons
-          name="information-circle"
-          size={20}
-          color={colors.brand.royal}
-          style={{ marginRight: 10 }}
-        />
+        <View style={styles.noticeIcon}>
+          <Ionicons
+            name="shield-checkmark"
+            size={18}
+            color={colors.brand.royal}
+          />
+        </View>
         <Text style={styles.noticeText}>
           Cancelling before work starts refunds 100% of your escrow hold directly
           to your Skilled4U Wallet.
@@ -79,43 +100,21 @@ export function CancelBookingModal({
         options={CANCEL_REASONS}
       />
 
-      <Text style={styles.label}>Additional Note (Optional)</Text>
-      <TextInput
+      <GlossyInput
+        label="Additional Note"
+        optionalTag="(Optional)"
         value={note}
         onChangeText={setNote}
-        placeholder="Share any context for the artisan..."
-        placeholderTextColor="#7C9BC7"
+        placeholder="Share any helpful context for the artisan..."
         multiline
-        numberOfLines={2}
-        style={styles.input}
+        numberOfLines={3}
       />
 
-      <GlossySplitDropdown
-        primaryLabel="Confirm Cancellation"
-        primaryIcon="close-circle-outline"
-        variant="blue"
-        menuDirection="up"
-        alignMenu="right"
-        onPrimaryPress={() => {
-          onConfirmCancel(note.trim() ? `${reason}: ${note.trim()}` : reason);
-          setNote("");
-        }}
-        options={[
-          {
-            id: "keep",
-            label: "Keep This Booking",
-            subtitle: "Return without cancelling",
-            icon: "checkmark-circle-outline",
-            onPress: onClose,
-          },
-          {
-            id: "reschedule",
-            label: "Reschedule Instead",
-            subtitle: "Pick a better time slot",
-            icon: "calendar-outline",
-            onPress: onClose,
-          },
-        ]}
+      <GlossyCheckbox
+        label="Refund escrow instantly to my Skilled4U Wallet"
+        subtitle="Available immediately for your next booking"
+        checked={refundToWallet}
+        onToggle={setRefundToWallet}
       />
     </BaseBottomSheet>
   );
@@ -126,36 +125,30 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: colors.brand.iceTint,
-    borderRadius: 18,
-    borderWidth: 1.5,
-    borderColor: colors.brand.iceBorder,
-    padding: 13,
-    marginBottom: 14,
+    borderRadius: 22,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    borderColor: colors.brand.glassStroke,
+    padding: 14,
+    marginBottom: 16,
+  },
+  noticeIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 11,
   },
   noticeText: {
     flex: 1,
     fontFamily: "Poppins-Regular",
     fontSize: 12.5,
-    lineHeight: 18,
+    lineHeight: 18.5,
     color: colors.brand.ink,
   },
-  label: {
-    fontFamily: "Poppins-SemiBold",
-    fontSize: 13,
-    color: colors.brand.ink,
-    marginBottom: 7,
-  },
-  input: {
-    backgroundColor: "#F6FAFF",
-    borderWidth: 1.5,
-    borderColor: colors.brand.iceBorder,
-    borderRadius: 18,
-    padding: 12,
-    height: 62,
-    textAlignVertical: "top",
-    fontFamily: "Poppins-Regular",
-    fontSize: 13,
-    color: colors.brand.ink,
-    marginBottom: 18,
+  footerStack: {
+    gap: 10,
   },
 });

@@ -1,17 +1,10 @@
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
-import { GlossyButton } from "../../motion/GlossyButton";
-import {
-  Image,
-  Modal,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View
-} from "react-native";
+import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { colors, shadows } from "../../../constants/theme";
 import { Artisan } from "../../../data/artisans";
+import { GlossyButton } from "../../motion/GlossyButton";
+import { BaseBottomSheet } from "../common/BaseBottomSheet";
 
 interface ArtisanQuickViewModalProps {
   visible: boolean;
@@ -35,295 +28,295 @@ export function ArtisanQuickViewModal({
   if (!artisan) return null;
 
   return (
-    <Modal
+    <BaseBottomSheet
       visible={visible}
-      animationType="slide"
-      transparent={true}
-      statusBarTranslucent={true}
-      onRequestClose={onClose}
-    >
-      <View style={styles.modalBackdrop}>
-        {/* Backdrop touch to dismiss */}
-        <TouchableOpacity
-          style={StyleSheet.absoluteFill}
-          activeOpacity={1}
-          onPress={onClose}
-        />
-
-        {/* Modal Sheet Card */}
-        <View
-          style={styles.modalSheet}
-          className="bg-white rounded-t-4xl overflow-hidden"
-        >
-          <ScrollView
-            showsVerticalScrollIndicator={false}
-            style={{ flexGrow: 0 }}
+      onClose={onClose}
+      title={artisan.name}
+      subtitle={`${artisan.trade} • ★ ${artisan.rating} (${artisan.reviews} reviews)`}
+      maxHeight="90%"
+      headerRight={
+        onToggleFavorite ? (
+          <Pressable
+            onPress={() => onToggleFavorite(artisan.id)}
+            hitSlop={8}
+            style={styles.favBtn}
           >
-                {/* Portrait Header with Back, Favorite & Verified Badge */}
-                <View className="w-full h-56 bg-primary-50 relative">
-                  <Image
-                    source={artisan.avatarSource}
-                    className="w-full h-full"
-                    resizeMode="cover"
-                  />
-
-                  {/* Close / Back button */}
-                  <TouchableOpacity
-                    activeOpacity={0.8}
-                    onPress={onClose}
-                    className="absolute top-4 left-4 w-9 h-9 rounded-full bg-white/95 items-center justify-center border border-[#D6ECFA]"
-                  >
-                    <Ionicons name="arrow-back" size={20} color="#003B73" />
-                  </TouchableOpacity>
-
-                  {/* Favorite button */}
-                  <TouchableOpacity
-                    activeOpacity={0.8}
-                    onPress={() => onToggleFavorite && onToggleFavorite(artisan.id)}
-                    className="absolute top-4 right-4 w-9 h-9 rounded-full bg-white/95 items-center justify-center border border-[#D6ECFA]"
-                  >
-                    <Ionicons
-                      name={isFavorite ? "heart" : "heart-outline"}
-                      size={20}
-                      color={isFavorite ? "#1664F6" : "#003B73"}
-                    />
-                  </TouchableOpacity>
-
-                  {/* Floating Verified Badge */}
-                  <View className="absolute top-16 right-4 bg-white/95 px-3 py-1 rounded-full flex-row items-center border border-[#D6ECFA]">
-                    <Ionicons name="shield-checkmark" size={14} color="#00A8E8" />
-                    <Text
-                      className="text-[11.5px] text-[#003B73] ml-1"
-                      style={{ fontFamily: "Poppins-SemiBold" }}
-                    >
-                      Verified
-                    </Text>
-                  </View>
-                </View>
-
-                {/* Profile Details Container */}
-                <View className="px-5 pt-4 pb-8">
-                  {/* Name & Hourly Rate */}
-                  <View className="flex-row items-center justify-between">
-                    <Text
-                      className="text-[22px] text-[#003B73] flex-1 mr-2"
-                      style={{ fontFamily: "Poppins-Bold" }}
-                      numberOfLines={1}
-                    >
-                      {artisan.name}
-                    </Text>
-                    <Text
-                      className="text-[17px] text-[#00A8E8]"
-                      style={{ fontFamily: "Poppins-Bold" }}
-                    >
-                      {artisan.hourlyRate}
-                      <Text
-                        className="text-[12px] text-[#7A9BB8]"
-                        style={{ fontFamily: "Poppins-Regular" }}
-                      >
-                        /hr
-                      </Text>
-                    </Text>
-                  </View>
-
-                  <View className="flex-row items-center mt-0.5 mb-2">
-                    <Ionicons name="construct-outline" size={16} color="#00A8E8" />
-                    <Text
-                      className="text-[14px] text-[#5B7C99] ml-1"
-                      style={{ fontFamily: "Poppins-Medium" }}
-                    >
-                      {artisan.trade}
-                    </Text>
-                  </View>
-
-                  {/* Rating & Distance Row */}
-                  <View className="flex-row items-center justify-between mb-3.5">
-                    <View className="flex-row items-center">
-                      <Ionicons name="star" size={16} color="#1664F6" />
-                      <Text
-                        className="text-[14px] text-[#003B73] ml-1"
-                        style={{ fontFamily: "Poppins-Bold" }}
-                      >
-                        {artisan.rating}
-                      </Text>
-                      <Text
-                        className="text-[13px] text-[#5B7C99] ml-1"
-                        style={{ fontFamily: "Poppins-Regular" }}
-                      >
-                        ({artisan.reviews} reviews)
-                      </Text>
-                    </View>
-
-                    <View className="flex-row items-center">
-                      <Ionicons
-                        name="location-outline"
-                        size={15}
-                        color="#5B7C99"
-                      />
-                      <Text
-                        className="text-[13px] text-[#5B7C99] ml-1"
-                        style={{ fontFamily: "Poppins-Medium" }}
-                      >
-                        {artisan.distance} away
-                      </Text>
-                    </View>
-                  </View>
-
-                  {/* Verification Badges */}
-                  <View className="flex-row flex-wrap mb-4">
-                    <View className="flex-row items-center bg-[#EDF5FF] border border-[#B8D8FF] px-2.5 py-1 rounded-full mr-2 mb-1.5">
-                      <Ionicons
-                        name="shield-checkmark"
-                        size={13}
-                        color="#1664F6"
-                      />
-                      <Text
-                        className="text-[11px] text-[#083AA8] ml-1"
-                        style={{ fontFamily: "Poppins-SemiBold" }}
-                      >
-                        Verified
-                      </Text>
-                    </View>
-
-                    <View className="flex-row items-center bg-[#EBF7FF] border border-[#C6E6FC] px-2.5 py-1 rounded-full mr-2 mb-1.5">
-                      <Ionicons
-                        name="checkmark-done-circle"
-                        size={13}
-                        color="#0099DF"
-                      />
-                      <Text
-                        className="text-[11px] text-[#003B73] ml-1"
-                        style={{ fontFamily: "Poppins-SemiBold" }}
-                      >
-                        Background Checked
-                      </Text>
-                    </View>
-
-                    <View className="flex-row items-center bg-[#EBF7FF] border border-[#C6E6FC] px-2.5 py-1 rounded-full mb-1.5">
-                      <Ionicons name="ribbon" size={13} color="#0099DF" />
-                      <Text
-                        className="text-[11px] text-[#003B73] ml-1"
-                        style={{ fontFamily: "Poppins-SemiBold" }}
-                      >
-                        Insured
-                      </Text>
-                    </View>
-                  </View>
-
-                  {/* About Section */}
-                  <Text
-                    className="text-[15px] text-[#003B73] mb-1"
-                    style={{ fontFamily: "Poppins-Bold" }}
-                  >
-                    About
-                  </Text>
-                  <Text
-                    className="text-[13px] text-[#5B7C99] mb-3.5"
-                    style={{ fontFamily: "Poppins-Regular", lineHeight: 20 }}
-                  >
-                    {artisan.about}
-                  </Text>
-
-                  {/* Skill Chips */}
-                  <View className="flex-row flex-wrap mb-4">
-                    {artisan.skills.map((skill) => (
-                      <View
-                        key={skill}
-                        className="bg-[#F0F9FF] border border-[#D6ECFA] px-3.5 py-1.5 rounded-full mr-2 mb-2"
-                      >
-                        <Text
-                          className="text-[12px] text-[#003B73]"
-                          style={{ fontFamily: "Poppins-Medium" }}
-                        >
-                          {skill}
-                        </Text>
-                      </View>
-                    ))}
-                  </View>
-
-                  {/* Recent Work Portfolio */}
-                  {artisan.recentWork && artisan.recentWork.length > 0 && (
-                    <>
-                      <Text
-                        className="text-[15px] text-[#003B73] mb-2"
-                        style={{ fontFamily: "Poppins-Bold" }}
-                      >
-                        Recent Work
-                      </Text>
-                      <View className="flex-row justify-between mb-5">
-                        {artisan.recentWork.slice(0, 3).map((workImg, idx) => (
-                          <View
-                            key={idx}
-                            style={{ width: "31.5%" }}
-                            className="h-24 rounded-xl overflow-hidden bg-primary-50 border border-[#DCEFFB]"
-                          >
-                            <Image
-                              source={workImg}
-                              className="w-full h-full"
-                              resizeMode="cover"
-                            />
-                          </View>
-                        ))}
-                      </View>
-                    </>
-                  )}
-
-                  {/* Action Buttons: Message & Book Appointment */}
-                  <View className="flex-row items-center space-x-3">
-                    {onSendMessage && (
-                      <TouchableOpacity
-                        activeOpacity={0.8}
-                        onPress={() => onSendMessage(artisan)}
-                        className="w-13 h-13 rounded-full bg-[#EBF7FF] border border-[#C6E6FC] items-center justify-center mr-3"
-                      >
-                        <Ionicons
-                          name="chatbubble-ellipses-outline"
-                          size={22}
-                          color="#00A8E8"
-                        />
-                      </TouchableOpacity>
-                    )}
-
-                    <View className="flex-1">
-                      <GlossyButton
-                        title="Book Appointment"
-                        variant="blue"
-                        size="md"
-                        rightIcon="chevron-forward"
-                        onPress={() => onBookNow(artisan)}
-                      />
-                    </View>
-                  </View>
-                </View>
-              </ScrollView>
-            </View>
+            <Ionicons
+              name={isFavorite ? "heart" : "heart-outline"}
+              size={18}
+              color={colors.brand.royal}
+            />
+          </Pressable>
+        ) : undefined
+      }
+      footer={
+        <View style={styles.footerRow}>
+          {onSendMessage ? (
+            <Pressable
+              onPress={() => onSendMessage(artisan)}
+              style={styles.chatCircleBtn}
+            >
+              <Ionicons
+                name="chatbubble-ellipses-outline"
+                size={22}
+                color={colors.brand.royal}
+              />
+            </Pressable>
+          ) : null}
+          <View style={{ flex: 1 }}>
+            <GlossyButton
+              title="Book Appointment"
+              rightBadge={artisan.hourlyRate}
+              variant="blue"
+              size="md"
+              rightIcon="arrow-forward"
+              onPress={() => onBookNow(artisan)}
+            />
+          </View>
         </View>
-    </Modal>
+      }
+    >
+      {/* Portrait Hero */}
+      <View style={styles.heroWrap}>
+        <Image
+          source={artisan.avatarSource}
+          style={styles.heroImg}
+          resizeMode="cover"
+        />
+        <View style={styles.verifiedBadge}>
+          <Ionicons
+            name="shield-checkmark"
+            size={14}
+            color={colors.brand.royal}
+          />
+          <Text style={styles.verifiedText}>Verified Pro</Text>
+        </View>
+      </View>
+
+      {/* Rate & Distance Row */}
+      <View style={styles.metaRow}>
+        <View style={styles.metaPill}>
+          <Ionicons
+            name="location-outline"
+            size={14}
+            color={colors.brand.royal}
+          />
+          <Text style={styles.metaText}>{artisan.distance} away</Text>
+        </View>
+        <Text style={styles.rateText}>
+          {artisan.hourlyRate}
+          <Text style={styles.rateUnit}> / job</Text>
+        </Text>
+      </View>
+
+      {/* Trust Pills */}
+      <View style={styles.badgeWrap}>
+        {["Verified ID", "Background Checked", "Escrow Insured"].map((b) => (
+          <View key={b} style={styles.trustPill}>
+            <Ionicons
+              name="checkmark-circle"
+              size={13}
+              color={colors.brand.royal}
+            />
+            <Text style={styles.trustText}>{b}</Text>
+          </View>
+        ))}
+      </View>
+
+      {/* About */}
+      <Text style={styles.sectionLabel}>About</Text>
+      <Text style={styles.aboutText}>{artisan.about}</Text>
+
+      {/* Skills */}
+      <View style={styles.skillWrap}>
+        {artisan.skills.map((skill) => (
+          <View key={skill} style={styles.skillPill}>
+            <Text style={styles.skillText}>{skill}</Text>
+          </View>
+        ))}
+      </View>
+
+      {/* Recent Work */}
+      {artisan.recentWork && artisan.recentWork.length > 0 ? (
+        <>
+          <Text style={styles.sectionLabel}>Recent Work</Text>
+          <View style={styles.workRow}>
+            {artisan.recentWork.slice(0, 3).map((workImg, idx) => (
+              <View key={idx} style={styles.workThumb}>
+                <Image
+                  source={workImg}
+                  style={styles.workImg}
+                  resizeMode="cover"
+                />
+              </View>
+            ))}
+          </View>
+        </>
+      ) : null}
+    </BaseBottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0, 31, 63, 0.48)",
-    justifyContent: "flex-end",
+  favBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.brand.iceTint,
+    borderWidth: 1,
+    borderColor: colors.brand.glassStroke,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  modalSheet: {
+  heroWrap: {
     width: "100%",
-    maxHeight: "90%",
-    backgroundColor: "#ffffff",
+    height: 204,
+    borderRadius: 26,
+    borderCurve: "continuous",
+    overflow: "hidden",
+    backgroundColor: colors.brand.iceTint,
+    marginBottom: 14,
+    position: "relative",
   },
-  bookBtnShadow: Platform.select({
-    ios: {
-      shadowColor: "#00A8E8",
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.35,
-      shadowRadius: 8,
-    },
-    android: {
-      elevation: 4,
-    },
-    default: {},
-  }),
+  heroImg: {
+    width: "100%",
+    height: "100%",
+  },
+  verifiedBadge: {
+    position: "absolute",
+    top: 12,
+    right: 12,
+    backgroundColor: "rgba(255,255,255,0.95)",
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 999,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    ...shadows.card,
+  },
+  verifiedText: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 11.5,
+    color: colors.brand.ink,
+  },
+  metaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 14,
+  },
+  metaPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: colors.brand.iceTint,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    gap: 5,
+  },
+  metaText: {
+    fontFamily: "Poppins-Medium",
+    fontSize: 12.5,
+    color: colors.brand.ink,
+  },
+  rateText: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 19,
+    color: colors.brand.royal,
+    fontVariant: ["tabular-nums"],
+  },
+  rateUnit: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 12,
+    color: colors.brand.slate,
+  },
+  badgeWrap: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 7,
+    marginBottom: 16,
+  },
+  trustPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: colors.brand.glassStroke,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 999,
+    gap: 5,
+  },
+  trustText: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 11,
+    color: colors.brand.ink,
+  },
+  sectionLabel: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 14.5,
+    color: colors.brand.ink,
+    marginBottom: 6,
+  },
+  aboutText: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 13,
+    lineHeight: 20,
+    color: colors.brand.slate,
+    marginBottom: 14,
+  },
+  skillWrap: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginBottom: 16,
+  },
+  skillPill: {
+    backgroundColor: colors.brand.iceTint,
+    borderWidth: 1,
+    borderColor: colors.brand.glassStroke,
+    paddingHorizontal: 13,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  skillText: {
+    fontFamily: "Poppins-Medium",
+    fontSize: 12,
+    color: colors.brand.royal,
+  },
+  workRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
+  workThumb: {
+    width: "31.5%",
+    height: 92,
+    borderRadius: 18,
+    borderCurve: "continuous",
+    overflow: "hidden",
+    backgroundColor: colors.brand.iceTint,
+    borderWidth: 1,
+    borderColor: colors.brand.glassStroke,
+  },
+  workImg: {
+    width: "100%",
+    height: "100%",
+  },
+  footerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  chatCircleBtn: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: colors.brand.glassStrokeStrong,
+    alignItems: "center",
+    justifyContent: "center",
+    ...shadows.card,
+  },
 });
-

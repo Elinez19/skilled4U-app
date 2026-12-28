@@ -21,7 +21,6 @@ import {
   JobStatusActionModal,
   LiveTrackingModal,
   QuickRequestStepperModal,
-  ServiceRatingModal,
   TrackingData,
 } from "../../components/modals";
 import {
@@ -35,7 +34,6 @@ import {
   SlideConfirmStatus,
   SlideToConfirm,
 } from "../../components/motion";
-import { images } from "../../constants/images";
 import { colors, gradients, shadows } from "../../constants/theme";
 import {
   BookingTab,
@@ -54,21 +52,17 @@ export default function BookingsScreen() {
   const { showIsland } = useDynamicIsland();
   const params = useLocalSearchParams<{ view?: string }>();
   const {
-    isAuthenticated,
     role,
     setRole,
     artisans,
     bookings,
     isBookingsLoading,
     bookingsError,
-    payments,
     activeBooking,
     savedAddress,
     createBookingAsync,
     updateBookingStatus,
     cancelBooking,
-    releaseBookingEscrow,
-    submitBookingReview,
     refreshMarketplace,
   } = useMarketplace();
 
@@ -95,7 +89,6 @@ export default function BookingsScreen() {
 
   // Modals
   const [trackingData, setTrackingData] = useState<TrackingData | null>(null);
-  const [ratingBooking, setRatingBooking] = useState<LiveBooking | null>(null);
   const [selectedArtisanJob, setSelectedArtisanJob] =
     useState<LiveBooking | null>(null);
   const [completingArtisanJob, setCompletingArtisanJob] =
@@ -184,7 +177,7 @@ export default function BookingsScreen() {
     }
 
     if (found.status === "Completed") {
-      setRatingBooking(found);
+      router.push(`/booking/rate?bookingId=${encodeURIComponent(found.id)}` as any);
     } else {
       router.push(`/job/${found.jobId}` as any);
     }
@@ -218,7 +211,7 @@ export default function BookingsScreen() {
     }
 
     if (found.status === "Completed") {
-      setRatingBooking(found);
+      router.push(`/booking/rate?bookingId=${encodeURIComponent(found.id)}` as any);
     } else {
       showIsland({
         title: `${found.artisanName} • Live GPS`,
@@ -698,73 +691,6 @@ export default function BookingsScreen() {
           router.push({
             pathname: "/(tabs)/support",
             params: { artisanName: name },
-          });
-        }}
-      />
-
-      <ServiceRatingModal
-        visible={!!ratingBooking}
-        bookingId={ratingBooking?.id}
-        artisanName={ratingBooking?.artisanName ?? "Emeka Okafor"}
-        artisanTrade={ratingBooking?.service ?? "Plumbing Repair"}
-        artisanAvatar={ratingBooking?.avatar ?? images.artisanEmeka}
-        onClose={() => setRatingBooking(null)}
-        onSubmitReview={async (submission) => {
-          const targetBooking = ratingBooking;
-          setRatingBooking(null);
-
-          if (isAuthenticated && targetBooking?.isLiveApi) {
-            try {
-              const heldPayment = payments.find(
-                (p) =>
-                  p.bookingId === targetBooking.id &&
-                  p.escrowStatus === "held" &&
-                  p.status === "escrowed"
-              );
-              if (heldPayment) {
-                await releaseBookingEscrow(heldPayment.id);
-              }
-              const tagPrefix =
-                submission.tags.length > 0
-                  ? `[${submission.tags.join(", ")}] `
-                  : "";
-              const finalComment =
-                `${tagPrefix}${submission.comment.trim()}`.trim() ||
-                "Great service!";
-              await submitBookingReview({
-                bookingId: targetBooking.id,
-                rating: submission.rating,
-                comment: finalComment,
-              });
-            } catch (err) {
-              const msg =
-                err instanceof Error
-                  ? err.message
-                  : "Could not submit review right now";
-              Toast.show({
-                type: "error",
-                text1: "Review Notice",
-                text2: msg,
-              });
-              showIsland({
-                title: "Review Notice",
-                subtitle: msg,
-                tone: "warning",
-              });
-              return;
-            }
-          }
-
-          setCelebrateTick((t) => t + 1);
-          Toast.show({
-            type: "success",
-            text1: "Review Submitted!",
-            text2: "Thank you for rating your Skilled4U pro.",
-          });
-          showIsland({
-            title: "Review Submitted!",
-            subtitle: "Thank you for rating your pro",
-            tone: "reward",
           });
         }}
       />

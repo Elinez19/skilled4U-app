@@ -20,7 +20,6 @@ import { triggerLightHaptic, triggerSelectionHaptic } from "../../motion/haptics
 import { playMotionSound } from "../../motion/sounds";
 import {
   AVATAR_BADGE_OPTIONS,
-  AvailableJobsModal,
   AvatarBadgeOption,
   AvatarBadgePickerModal,
   CustomQuoteModal,
@@ -119,7 +118,6 @@ export function ArtisanHomeView({
   const [leadFilter, setLeadFilter] = useState<(typeof LEAD_FILTERS)[number]>("See All");
   const [searchQuery, setSearchQuery] = useState("");
   const [filters, setFilters] = useState<SmartFilterState>(DEFAULT_SMART_FILTERS);
-  const [showAvailableJobsModal, setShowAvailableJobsModal] = useState(false);
   const [selectedJob, setSelectedJob] = useState<ArtisanJobRequest | null>(null);
   const [quotingJob, setQuotingJob] = useState<ArtisanJobRequest | null>(null);
   const [showWithdrawModal, setShowWithdrawModal] = useState(false);
@@ -359,8 +357,10 @@ export function ArtisanHomeView({
           style={[
             styles.utilityChip,
             {
-              backgroundColor: isArtisanOnline ? "#ECFDF5" : "#FEF2F2",
-              borderColor: isArtisanOnline ? "#A7F3D0" : "#FECACA",
+              backgroundColor: isArtisanOnline ? colors.brand.royal : "#FFFFFF",
+              borderColor: isArtisanOnline
+                ? colors.brand.royal
+                : colors.brand.glassStrokeStrong,
             },
           ]}
         >
@@ -369,14 +369,14 @@ export function ArtisanHomeView({
               width: 8,
               height: 8,
               borderRadius: 4,
-              backgroundColor: isArtisanOnline ? "#10B981" : "#EF4444",
-              marginRight: 5,
+              backgroundColor: isArtisanOnline ? "#FFFFFF" : colors.brand.muted,
+              marginRight: 6,
             }}
           />
           <Text
             style={[
               styles.utilityChipText,
-              { color: isArtisanOnline ? "#065F46" : "#991B1B" },
+              { color: isArtisanOnline ? "#FFFFFF" : colors.brand.ink },
             ]}
           >
             {isTogglingOnline
@@ -545,7 +545,12 @@ export function ArtisanHomeView({
             style={{ marginLeft: 5 }}
           />
         </View>
-        <Pressable onPress={() => setShowAvailableJobsModal(true)}>
+        <Pressable
+          onPress={() => {
+            playMotionSound("tap");
+            router.push("/available-jobs" as any);
+          }}
+        >
           <Text style={styles.seeAllText}>See all »</Text>
         </Pressable>
       </View>
@@ -684,7 +689,12 @@ export function ArtisanHomeView({
          ============================================================ */}
       <View className="flex-row items-center justify-between mb-3">
         <Text style={styles.sectionTitle}>Latest Post</Text>
-        <Pressable onPress={() => setShowAvailableJobsModal(true)}>
+        <Pressable
+          onPress={() => {
+            playMotionSound("tap");
+            router.push("/available-jobs" as any);
+          }}
+        >
           <Text style={styles.seeAllText}>See all »</Text>
         </Pressable>
       </View>
@@ -813,16 +823,6 @@ export function ArtisanHomeView({
             tone: "info",
           });
         }}
-      />
-
-      <AvailableJobsModal
-        visible={showAvailableJobsModal}
-        onClose={() => setShowAvailableJobsModal(false)}
-        onSelectJob={(job) => {
-          setShowAvailableJobsModal(false);
-          router.push(`/job/${job.id}` as any);
-        }}
-        appliedJobIds={appliedJobIds}
       />
 
       <JobLeadDetailsModal

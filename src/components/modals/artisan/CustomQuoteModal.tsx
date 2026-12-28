@@ -1,13 +1,11 @@
 import React, { useState } from "react";
-import {
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { colors } from "../../../constants/theme";
 import { ArtisanJobRequest } from "../../../data/artisans";
-import { BaseBottomSheet } from "../common/BaseBottomSheet";
 import { GlossyButton } from "../../motion/GlossyButton";
+import { GlossySelectDropdown } from "../../motion/GlossyDropdownAction";
+import { GlossyCheckbox, GlossyInput } from "../../motion/GlossyFormControls";
+import { BaseBottomSheet } from "../common/BaseBottomSheet";
 
 export interface CustomQuoteData {
   jobId: string;
@@ -24,7 +22,12 @@ interface CustomQuoteModalProps {
   onSubmitQuote: (quote: CustomQuoteData) => void;
 }
 
-const DURATIONS = ["1-2 Hours", "3-5 Hours", "Full Day", "Multi-day"];
+const DURATION_OPTIONS = [
+  { id: "1-2 Hours", label: "1–2 Hours", subtitle: "Quick same-day completion", icon: "flash-outline" as const },
+  { id: "3-5 Hours", label: "3–5 Hours", subtitle: "Half-day installation or repair", icon: "time-outline" as const },
+  { id: "Full Day", label: "Full Day", subtitle: "Comprehensive job scope", icon: "sunny-outline" as const },
+  { id: "Multi-day", label: "Multi-day", subtitle: "Scheduled across 2+ visits", icon: "calendar-outline" as const },
+];
 
 export function CustomQuoteModal({
   visible,
@@ -36,6 +39,7 @@ export function CustomQuoteModal({
   const [materialsFee, setMaterialsFee] = useState("5000");
   const [selectedDuration, setSelectedDuration] = useState("1-2 Hours");
   const [note, setNote] = useState("");
+  const [includesWarranty, setIncludesWarranty] = useState(true);
 
   if (!job) return null;
 
@@ -48,7 +52,9 @@ export function CustomQuoteModal({
       laborFee: parseInt(laborFee, 10) || 0,
       materialsFee: parseInt(materialsFee, 10) || 0,
       duration: selectedDuration,
-      note,
+      note: includesWarranty
+        ? `${note.trim() ? `${note.trim()} • ` : ""}Includes 14-day workmanship guarantee.`
+        : note.trim(),
     });
     onClose();
   };
@@ -58,155 +64,123 @@ export function CustomQuoteModal({
       visible={visible}
       onClose={onClose}
       title="Custom Quote"
-      subtitle={`Quote for ${job.title}`}
-      scrollable
+      subtitle={`Proposal for ${job.title}`}
       maxHeight="88%"
+      footer={
+        <GlossyButton
+          title="Submit Quote to Client"
+          rightBadge={`₦${totalQuote.toLocaleString()}`}
+          variant="blue"
+          size="md"
+          rightIcon="arrow-forward"
+          onPress={handleSubmit}
+        />
+      }
     >
-      {/* Current Client Budget Reference */}
-      <View className="flex-row items-center justify-between bg-[#F4FAFF] border border-[#DCEFFB] p-3 rounded-2xl mb-4">
-        <Text
-          className="text-[12.5px] text-[#5B7C99]"
-          style={{ fontFamily: "Poppins-Medium" }}
-        >
-          Client's Suggested Budget:
-        </Text>
-        <Text
-          className="text-[13.5px] text-[#003B73]"
-          style={{ fontFamily: "Poppins-Bold" }}
-        >
-          {job.budget}
-        </Text>
+      {/* Client Budget Reference */}
+      <View style={styles.budgetCard}>
+        <Text style={styles.budgetLabel}>Client&apos;s Suggested Budget</Text>
+        <Text style={styles.budgetValue}>{job.budget}</Text>
       </View>
 
-      {/* Labor Cost Input */}
-      <Text
-        className="text-[13px] text-[#003B73] mb-1.5"
-        style={{ fontFamily: "Poppins-SemiBold" }}
-      >
-        Labor & Service Fee (₦)
-      </Text>
-      <View className="flex-row items-center bg-[#F8FCFF] border border-[#D6ECFA] rounded-2xl px-3.5 py-2.5 mb-3.5">
-        <Text
-          className="text-[14px] text-[#00A8E8] mr-2"
-          style={{ fontFamily: "Poppins-Bold" }}
-        >
-          ₦
-        </Text>
-        <TextInput
-          value={laborFee}
-          onChangeText={setLaborFee}
-          keyboardType="numeric"
-          placeholder="0"
-          placeholderTextColor="#8AA8C4"
-          className="flex-1 text-[13.5px] text-[#003B73]"
-          style={{ fontFamily: "Poppins-SemiBold" }}
-        />
-      </View>
+      <GlossyInput
+        label="Labor & Service Fee (₦)"
+        leftIcon="cash-outline"
+        value={laborFee}
+        onChangeText={(t) => setLaborFee(t.replace(/[^0-9]/g, ""))}
+        keyboardType="numeric"
+        placeholder="0"
+      />
 
-      {/* Estimated Materials Cost */}
-      <Text
-        className="text-[13px] text-[#003B73] mb-1.5"
-        style={{ fontFamily: "Poppins-SemiBold" }}
-      >
-        Estimated Materials / Spare Parts (₦)
-      </Text>
-      <View className="flex-row items-center bg-[#F8FCFF] border border-[#D6ECFA] rounded-2xl px-3.5 py-2.5 mb-3.5">
-        <Text
-          className="text-[14px] text-[#00A8E8] mr-2"
-          style={{ fontFamily: "Poppins-Bold" }}
-        >
-          ₦
-        </Text>
-        <TextInput
-          value={materialsFee}
-          onChangeText={setMaterialsFee}
-          keyboardType="numeric"
-          placeholder="0"
-          placeholderTextColor="#8AA8C4"
-          className="flex-1 text-[13.5px] text-[#003B73]"
-          style={{ fontFamily: "Poppins-SemiBold" }}
-        />
-      </View>
+      <GlossyInput
+        label="Estimated Materials / Spare Parts (₦)"
+        leftIcon="construct-outline"
+        value={materialsFee}
+        onChangeText={(t) => setMaterialsFee(t.replace(/[^0-9]/g, ""))}
+        keyboardType="numeric"
+        placeholder="0"
+      />
 
-      {/* Estimated Duration Selector */}
-      <Text
-        className="text-[13px] text-[#003B73] mb-2"
-        style={{ fontFamily: "Poppins-SemiBold" }}
-      >
-        Estimated Completion Time
-      </Text>
-      <View className="flex-row flex-wrap mb-3.5">
-        {DURATIONS.map((dur) => {
-          const isSelected = selectedDuration === dur;
-          return (
-            <TouchableOpacity
-              key={dur}
-              activeOpacity={0.8}
-              onPress={() => setSelectedDuration(dur)}
-              className={`px-3 py-1.5 rounded-xl mr-2 mb-2 border ${
-                isSelected
-                  ? "bg-primary border-primary"
-                  : "bg-white border-[#D6ECFA]"
-              }`}
-            >
-              <Text
-                className={`text-[12px] ${
-                  isSelected ? "text-white" : "text-[#5B7C99]"
-                }`}
-                style={{
-                  fontFamily: isSelected ? "Poppins-SemiBold" : "Poppins-Regular",
-                }}
-              >
-                {dur}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
+      <GlossySelectDropdown
+        label="Estimated Completion Time"
+        selectedId={selectedDuration}
+        onSelect={setSelectedDuration}
+        options={DURATION_OPTIONS}
+      />
 
-      {/* Quote Note */}
-      <Text
-        className="text-[13px] text-[#003B73] mb-1.5"
-        style={{ fontFamily: "Poppins-SemiBold" }}
-      >
-        Note to Client <Text className="text-[#9BB7CF]">(Explain what's included)</Text>
-      </Text>
-      <TextInput
+      <GlossyInput
+        label="Note to Client"
+        optionalTag="(Explain what's included)"
         value={note}
         onChangeText={setNote}
         placeholder="E.g., Includes replacement gasket, sealant, and pressure testing..."
-        placeholderTextColor="#9BB7CF"
         multiline
         numberOfLines={3}
-        className="bg-[#F8FCFF] border border-[#D6ECFA] rounded-2xl p-3 text-[13px] text-[#003B73] mb-4"
-        style={{ fontFamily: "Poppins-Regular", height: 68, textAlignVertical: "top" }}
+      />
+
+      <GlossyCheckbox
+        label="Include 14-day workmanship guarantee"
+        subtitle="Increases client acceptance rate"
+        checked={includesWarranty}
+        onToggle={setIncludesWarranty}
+        style={{ marginBottom: 14 }}
       />
 
       {/* Total Quote Box */}
-      <View className="bg-[#FAFDFE] border border-[#E6F3FC] rounded-2xl p-3.5 mb-5 flex-row items-center justify-between">
-        <Text
-          className="text-[13.5px] text-[#003B73]"
-          style={{ fontFamily: "Poppins-Bold" }}
-        >
-          Total Proposed Quote
-        </Text>
-        <Text
-          className="text-[17px] text-[#00A8E8]"
-          style={{ fontFamily: "Poppins-Bold" }}
-        >
-          ₦{totalQuote.toLocaleString()}
-        </Text>
+      <View style={styles.totalCard}>
+        <Text style={styles.totalLabel}>Total Proposed Quote</Text>
+        <Text style={styles.totalValue}>₦{totalQuote.toLocaleString()}</Text>
       </View>
-
-      {/* Submit Button */}
-      <GlossyButton
-        title="Submit Quote to Client"
-        variant="blue"
-        size="md"
-        rightIcon="chevron-forward"
-        onPress={handleSubmit}
-      />
     </BaseBottomSheet>
   );
 }
 
+const styles = StyleSheet.create({
+  budgetCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: colors.brand.iceTint,
+    borderWidth: 1,
+    borderColor: colors.brand.glassStroke,
+    borderRadius: 20,
+    borderCurve: "continuous",
+    paddingHorizontal: 15,
+    paddingVertical: 12,
+    marginBottom: 16,
+  },
+  budgetLabel: {
+    fontFamily: "Poppins-Medium",
+    fontSize: 12.5,
+    color: colors.brand.slate,
+  },
+  budgetValue: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 14,
+    color: colors.brand.ink,
+    fontVariant: ["tabular-nums"],
+  },
+  totalCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: colors.brand.iceTint,
+    borderWidth: 1,
+    borderColor: colors.brand.glassStrokeStrong,
+    borderRadius: 22,
+    borderCurve: "continuous",
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+  },
+  totalLabel: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 14,
+    color: colors.brand.ink,
+  },
+  totalValue: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 18,
+    color: colors.brand.royal,
+    fontVariant: ["tabular-nums"],
+  },
+});

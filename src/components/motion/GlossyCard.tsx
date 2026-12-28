@@ -5,11 +5,12 @@ import Animated, {
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withSpring,
   withTiming,
 } from "react-native-reanimated";
 import { colors, gradients, radius, shadows } from "../../constants/theme";
 import { triggerLightHaptic } from "../../motion/haptics";
-import { MOTION_CURVES, MOTION_DURATION } from "../../motion/tokens";
+import { MOTION_CURVES, MOTION_DURATION, MOTION_SPRINGS } from "../../motion/tokens";
 
 export type GlossyCardVariant = "white" | "blue" | "sky" | "midnight" | "ice";
 
@@ -41,19 +42,15 @@ export function GlossyCard({
     transform: [{ scale: scale.get() }],
   }));
 
-  const isColored =
+  // Strict 2-color Blue & White surface resolution
+  const isBlue =
     variant === "blue" || variant === "sky" || variant === "midnight";
 
-  const gradientColors =
-    variant === "blue"
-      ? ([...gradients.glossyBlue] as [string, string, ...string[]])
-      : variant === "sky"
-        ? ([...gradients.glossySky] as [string, string, ...string[]])
-        : variant === "midnight"
-          ? ([...gradients.glossyMidnight] as [string, string, ...string[]])
-          : variant === "ice"
-            ? ([...gradients.glossyIce] as [string, string, ...string[]])
-            : ([...gradients.glossyWhite] as [string, string, ...string[]]);
+  const gradientColors: [string, string, ...string[]] = isBlue
+    ? [...gradients.glossyBlue]
+    : variant === "ice"
+      ? ["#FFFFFF", "#F5F9FF", "#EDF5FF"]
+      : ["#FFFFFF", "#FBFCFF", "#F4F8FF"];
 
   const inner = (
     <>
@@ -63,17 +60,38 @@ export function GlossyCard({
         end={{ x: 0.9, y: 1 }}
         style={StyleSheet.absoluteFill}
       />
-      {/* Top glass specular highlight */}
+      {/* Soft top liquid-glass sheen */}
       <LinearGradient
         colors={
-          isColored
-            ? ["rgba(255,255,255,0.28)", "rgba(255,255,255,0)"]
-            : ["rgba(255,255,255,0.9)", "rgba(255,255,255,0)"]
+          isBlue
+            ? [
+                "rgba(255,255,255,0.26)",
+                "rgba(255,255,255,0.06)",
+                "rgba(255,255,255,0)",
+              ]
+            : [
+                "rgba(255,255,255,0.95)",
+                "rgba(255,255,255,0.25)",
+                "rgba(255,255,255,0)",
+              ]
         }
+        locations={[0, 0.5, 1]}
         start={{ x: 0.5, y: 0 }}
         end={{ x: 0.5, y: 1 }}
         pointerEvents="none"
         style={styles.topGloss}
+      />
+      {/* Delicate hairline top rim */}
+      <View
+        pointerEvents="none"
+        style={[
+          styles.topRim,
+          {
+            backgroundColor: isBlue
+              ? "rgba(255,255,255,0.36)"
+              : "rgba(255,255,255,0.92)",
+          },
+        ]}
       />
       <View style={contentStyle}>{children}</View>
     </>
@@ -84,11 +102,11 @@ export function GlossyCard({
     {
       borderRadius,
       borderCurve: "continuous",
-      borderColor: isColored
-        ? "rgba(255, 255, 255, 0.30)"
-        : colors.brand.iceBorder,
+      borderColor: isBlue
+        ? "rgba(255, 255, 255, 0.28)"
+        : colors.brand.glassStroke,
     },
-    isColored ? shadows.blueGlow : shadows.card,
+    isBlue ? shadows.blueGlow : shadows.card,
     style,
   ];
 
@@ -105,7 +123,7 @@ export function GlossyCard({
       onPressIn={() => {
         if (!reducedMotion) {
           scale.set(
-            withTiming(0.98, {
+            withTiming(0.978, {
               duration: MOTION_DURATION.press,
               easing: MOTION_CURVES.easeOut,
             })
@@ -113,12 +131,7 @@ export function GlossyCard({
         }
       }}
       onPressOut={() => {
-        scale.set(
-          withTiming(1, {
-            duration: MOTION_DURATION.micro,
-            easing: MOTION_CURVES.easeOut,
-          })
-        );
+        scale.set(withSpring(1, MOTION_SPRINGS.snappy));
       }}
       onPress={() => {
         triggerLightHaptic();
@@ -135,7 +148,7 @@ export function GlossyCard({
 const styles = StyleSheet.create({
   card: {
     overflow: "hidden",
-    borderWidth: 1.5,
+    borderWidth: 1,
     backgroundColor: "#FFFFFF",
   },
   topGloss: {
@@ -143,6 +156,13 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
-    height: "42%",
+    height: "46%",
+  },
+  topRim: {
+    position: "absolute",
+    top: 0,
+    left: 16,
+    right: 16,
+    height: 1,
   },
 });

@@ -1,12 +1,9 @@
-import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { colors } from "../../../constants/theme";
 import { GlossyButton } from "../../motion/GlossyButton";
-import {
-  GlossySelectDropdown,
-  GlossySplitDropdown,
-} from "../../motion/GlossyDropdownAction";
+import { GlossySelectDropdown } from "../../motion/GlossyDropdownAction";
+import { GlossyCheckbox } from "../../motion/GlossyFormControls";
 import { BaseBottomSheet } from "../common/BaseBottomSheet";
 
 export type ArtisanJobProgressStatus =
@@ -75,6 +72,7 @@ export function JobStatusActionModal({
 }: JobStatusActionModalProps) {
   const [selectedStatus, setSelectedStatus] =
     useState<ArtisanJobProgressStatus>(currentStatus);
+  const [sendClientPush, setSendClientPush] = useState(true);
 
   useEffect(() => {
     setSelectedStatus(currentStatus);
@@ -96,11 +94,52 @@ export function JobStatusActionModal({
       onClose={onClose}
       title="Update Job Status"
       subtitle={`${jobTitle} • ${clientName}`}
-      maxHeight="76%"
+      maxHeight="82%"
+      footer={
+        <View style={styles.footerStack}>
+          <GlossyButton
+            title={
+              selectedStatus === "Completed"
+                ? "Verify PIN & Complete Job"
+                : `Update to ${selectedStatus}`
+            }
+            variant="blue"
+            size="md"
+            rightIcon="arrow-forward"
+            onPress={handleCommitStatus}
+          />
+          <View style={styles.secondaryRow}>
+            <View style={{ flex: 1 }}>
+              <GlossyButton
+                title="Message"
+                variant="whiteBlue"
+                size="sm"
+                leftIcon="chatbubble-ellipses-outline"
+                onPress={() => {
+                  onClose();
+                  onChatClient?.();
+                }}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <GlossyButton
+                title="Call Client"
+                variant="whiteBlue"
+                size="sm"
+                leftIcon="call-outline"
+                onPress={() => {
+                  onClose();
+                  onCallClient?.();
+                }}
+              />
+            </View>
+          </View>
+        </View>
+      }
     >
-      {/* Current Status Pure Blue & White Pill */}
+      {/* Current Status Pill */}
       <View style={styles.statusBanner}>
-        <View className="flex-row items-center">
+        <View style={styles.bannerLeft}>
           <View style={styles.dotBlue} />
           <Text style={styles.bannerLabel}>Current Stage</Text>
         </View>
@@ -117,52 +156,11 @@ export function JobStatusActionModal({
         options={STATUS_OPTIONS}
       />
 
-      {/* Primary Commit CTA + Split Client Actions Dropdown */}
-      <GlossyButton
-        title={
-          selectedStatus === "Completed"
-            ? "Verify PIN & Complete Job"
-            : `Update to ${selectedStatus}`
-        }
-        variant="blue"
-        size="md"
-        rightIcon="arrow-forward"
-        onPress={handleCommitStatus}
-        style={{ marginBottom: 12 }}
-      />
-
-      <GlossySplitDropdown
-        primaryLabel={`Message ${clientName.split(" ")[0]}`}
-        primaryIcon="chatbubble-ellipses-outline"
-        variant="whiteBlue"
-        menuDirection="up"
-        alignMenu="right"
-        onPrimaryPress={() => {
-          onClose();
-          onChatClient?.();
-        }}
-        options={[
-          {
-            id: "call",
-            label: `Call ${clientName}`,
-            subtitle: "Direct masked phone line",
-            icon: "call-outline",
-            onPress: () => {
-              onClose();
-              onCallClient?.();
-            },
-          },
-          {
-            id: "pin",
-            label: "Enter Client Completion PIN",
-            subtitle: "Release escrow immediately",
-            icon: "key-outline",
-            onPress: () => {
-              onClose();
-              onRequestCompletionCode();
-            },
-          },
-        ]}
+      <GlossyCheckbox
+        label="Notify client immediately via live push alert"
+        subtitle="Updates their live GPS arrival screen"
+        checked={sendClientPush}
+        onToggle={setSendClientPush}
       />
     </BaseBottomSheet>
   );
@@ -174,12 +172,17 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     backgroundColor: colors.brand.iceTint,
-    borderRadius: 18,
-    borderWidth: 1.5,
-    borderColor: colors.brand.iceBorder,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
+    borderRadius: 20,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    borderColor: colors.brand.glassStroke,
+    paddingHorizontal: 15,
+    paddingVertical: 12,
     marginBottom: 16,
+  },
+  bannerLeft: {
+    flexDirection: "row",
+    alignItems: "center",
   },
   dotBlue: {
     width: 8,
@@ -203,5 +206,12 @@ const styles = StyleSheet.create({
     fontFamily: "Poppins-SemiBold",
     fontSize: 11.5,
     color: "#FFFFFF",
+  },
+  footerStack: {
+    gap: 10,
+  },
+  secondaryRow: {
+    flexDirection: "row",
+    gap: 10,
   },
 });

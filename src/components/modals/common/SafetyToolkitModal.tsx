@@ -1,11 +1,12 @@
 import { Ionicons } from "@expo/vector-icons";
-import React from "react";
+import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { colors } from "../../../constants/theme";
+import { colors, shadows } from "../../../constants/theme";
 import { useDynamicIsland } from "../../../motion/DynamicIslandContext";
 import { triggerLightHaptic } from "../../../motion/haptics";
 import { playMotionSound } from "../../../motion/sounds";
 import { GlossyButton } from "../../motion/GlossyButton";
+import { GlossyCheckbox } from "../../motion/GlossyFormControls";
 import { SpringBottomSheet } from "../../motion/SpringBottomSheet";
 
 interface SafetyToolkitModalProps {
@@ -22,6 +23,7 @@ export function SafetyToolkitModal({
   onClose,
 }: SafetyToolkitModalProps) {
   const { showIsland } = useDynamicIsland();
+  const [autoShareContact, setAutoShareContact] = useState(true);
 
   const handleAction = (title: string, subtitle: string) => {
     triggerLightHaptic();
@@ -36,18 +38,28 @@ export function SafetyToolkitModal({
       onClose={onClose}
       title="Safety Shield"
       subtitle="Protected on every Skilled4U booking"
-      maxHeight="72%"
+      maxHeight="80%"
+      footer={
+        <GlossyButton
+          title="Done"
+          variant="blue"
+          size="md"
+          onPress={onClose}
+        />
+      }
     >
       {/* Handshake PIN Banner */}
       <View style={styles.pinBanner}>
-        <View>
+        <View style={{ flex: 1, marginRight: 10 }}>
           <Text style={styles.pinEyebrow}>Verified Handshake PIN</Text>
           <Text style={styles.pinSub}>
-            Share with {artisanName.split(" ")[0]} upon arrival
+            Share with {artisanName.split(" ")[0]} only upon arrival
           </Text>
         </View>
         <View style={styles.pinCodePill}>
-          <Text style={styles.pinCodeText}>{securityPin}</Text>
+          <Text selectable style={styles.pinCodeText}>
+            {securityPin}
+          </Text>
         </View>
       </View>
 
@@ -61,9 +73,11 @@ export function SafetyToolkitModal({
           <View style={styles.iconCircle}>
             <Ionicons name="share-social" size={19} color={colors.brand.royal} />
           </View>
-          <View className="flex-1">
+          <View style={{ flex: 1 }}>
             <Text style={styles.rowTitle}>Share Live Arrival Status</Text>
-            <Text style={styles.rowSub}>Send live GPS tracker to trusted contacts</Text>
+            <Text style={styles.rowSub}>
+              Send live GPS tracker to trusted contacts
+            </Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.brand.muted} />
         </Pressable>
@@ -77,9 +91,11 @@ export function SafetyToolkitModal({
           <View style={styles.iconCircle}>
             <Ionicons name="id-card" size={19} color={colors.brand.royal} />
           </View>
-          <View className="flex-1">
+          <View style={{ flex: 1 }}>
             <Text style={styles.rowTitle}>Inspect Verified ID Badge</Text>
-            <Text style={styles.rowSub}>Background-checked & escrow insured</Text>
+            <Text style={styles.rowSub}>
+              Background-checked & escrow insured
+            </Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.brand.muted} />
         </Pressable>
@@ -90,23 +106,25 @@ export function SafetyToolkitModal({
           }
           style={styles.row}
         >
-          <View style={[styles.iconCircle, { backgroundColor: colors.semantic.errorBg }]}>
-            <Ionicons name="call" size={19} color={colors.semantic.error} />
+          <View style={styles.iconCircle}>
+            <Ionicons name="call" size={19} color={colors.brand.royal} />
           </View>
-          <View className="flex-1">
+          <View style={{ flex: 1 }}>
             <Text style={styles.rowTitle}>24/7 Safety Support Line</Text>
-            <Text style={styles.rowSub}>Immediate assistance during any job</Text>
+            <Text style={styles.rowSub}>
+              Immediate assistance during any job
+            </Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.brand.muted} />
         </Pressable>
       </View>
 
-      <GlossyButton
-        title="Done"
-        variant="blue"
-        size="md"
-        onPress={onClose}
-        style={{ marginTop: 16 }}
+      <GlossyCheckbox
+        label="Auto-notify my emergency contact on arrival"
+        subtitle="Sends a live tracking link when the job starts"
+        checked={autoShareContact}
+        onToggle={setAutoShareContact}
+        style={{ marginTop: 12 }}
       />
     </SpringBottomSheet>
   );
@@ -118,10 +136,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     backgroundColor: colors.brand.iceTint,
-    borderRadius: 20,
-    borderWidth: 1.5,
-    borderColor: colors.brand.iceBorder,
-    padding: 15,
+    borderRadius: 24,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    borderColor: colors.brand.glassStroke,
+    padding: 16,
     marginBottom: 14,
   },
   pinEyebrow: {
@@ -137,14 +156,17 @@ const styles = StyleSheet.create({
   pinCodePill: {
     backgroundColor: colors.brand.royal,
     paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 14,
+    paddingVertical: 9,
+    borderRadius: 16,
+    borderCurve: "continuous",
+    ...shadows.blueGlow,
   },
   pinCodeText: {
     fontFamily: "Poppins-Bold",
     fontSize: 18,
     letterSpacing: 3,
     color: "#FFFFFF",
+    fontVariant: ["tabular-nums"],
   },
   actionList: {
     gap: 10,
@@ -153,15 +175,18 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: "#FFFFFF",
-    borderRadius: 18,
-    borderWidth: 1.5,
-    borderColor: colors.brand.iceBorder,
-    padding: 13,
+    borderRadius: 22,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    borderColor: colors.brand.glassStroke,
+    padding: 14,
+    ...shadows.card,
   },
   iconCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 14,
+    width: 42,
+    height: 42,
+    borderRadius: 15,
+    borderCurve: "continuous",
     backgroundColor: colors.brand.iceTint,
     alignItems: "center",
     justifyContent: "center",

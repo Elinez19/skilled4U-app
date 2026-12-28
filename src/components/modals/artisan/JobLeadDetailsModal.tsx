@@ -1,15 +1,10 @@
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
-import {
-  Image,
-  ScrollView,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { Image, StyleSheet, Text, View } from "react-native";
+import { colors, shadows } from "../../../constants/theme";
 import { ArtisanJobRequest } from "../../../data/artisans";
-import { BaseBottomSheet } from "../common/BaseBottomSheet";
 import { GlossyButton } from "../../motion/GlossyButton";
+import { BaseBottomSheet } from "../common/BaseBottomSheet";
 
 interface JobLeadDetailsModalProps {
   visible: boolean;
@@ -36,159 +31,251 @@ export function JobLeadDetailsModal({
       onClose={onClose}
       title="Job Details"
       subtitle={job.serviceType}
-      scrollable
-      maxHeight="92%"
+      maxHeight="90%"
+      footer={
+        <View style={styles.footerRow}>
+          <View style={{ flex: 1 }}>
+            <GlossyButton
+              title="Custom Quote"
+              variant="whiteBlue"
+              size="md"
+              onPress={() => onRequestCustomQuote(job)}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <GlossyButton
+              title={isApplied ? "Applied ✓" : "Accept Job"}
+              variant="blue"
+              size="md"
+              rightIcon={isApplied ? undefined : "checkmark"}
+              onPress={() => onAcceptJob(job)}
+            />
+          </View>
+        </View>
+      }
     >
       {/* Problem Image Preview */}
-      <View className="w-full h-44 rounded-2xl overflow-hidden bg-[#E6F7FF] mb-4 border border-[#DCEFFB]">
+      <View style={styles.heroBox}>
         <Image
           source={job.detailImage || job.image}
-          className="w-full h-full"
+          style={styles.heroImg}
           resizeMode="cover"
         />
       </View>
 
       {/* Title & Budget */}
-      <View className="flex-row items-center justify-between mb-2">
-        <Text
-          className="text-[18px] text-[#003B73] flex-1 mr-2"
-          style={{ fontFamily: "Poppins-Bold" }}
-        >
-          {job.title}
-        </Text>
-        <Text
-          className="text-[18px] text-[#00A8E8]"
-          style={{ fontFamily: "Poppins-Bold" }}
-        >
-          {job.budget}
-        </Text>
+      <View style={styles.titleRow}>
+        <Text style={styles.titleText}>{job.title}</Text>
+        <Text style={styles.budgetText}>{job.budget}</Text>
       </View>
 
       {/* Location & Posted Time */}
-      <View className="flex-row items-center justify-between mb-4 pb-3 border-b border-[#F0F6FA]">
-        <View className="flex-row items-center">
-          <Ionicons name="location" size={15} color="#00A8E8" />
-          <Text
-            className="text-[12.5px] text-[#5B7C99] ml-1"
-            style={{ fontFamily: "Poppins-Medium" }}
-          >
-            {job.distance} away
-          </Text>
+      <View style={styles.metaRow}>
+        <View style={styles.metaLeft}>
+          <Ionicons name="location" size={15} color={colors.brand.royal} />
+          <Text style={styles.metaDistance}>{job.distance} away</Text>
         </View>
-
-        <Text
-          className="text-[12px] text-[#7A9BB8]"
-          style={{ fontFamily: "Poppins-Regular" }}
-        >
-          Posted {job.postedAgo}
-        </Text>
+        <Text style={styles.metaPosted}>Posted {job.postedAgo}</Text>
       </View>
 
       {/* Client Profile Snippet */}
-      <View className="bg-[#F8FCFF] border border-[#D6ECFA] p-3 rounded-2xl mb-4 flex-row items-center justify-between">
-        <View className="flex-row items-center flex-1 mr-2">
+      <View style={styles.clientCard}>
+        <View style={styles.clientLeft}>
           <Image
             source={job.client.avatar}
-            className="w-11 h-11 rounded-full bg-[#E6F7FF]"
+            style={styles.clientAvatar}
             resizeMode="cover"
           />
-          <View className="ml-2.5 flex-1">
-            <Text
-              className="text-[13.5px] text-[#003B73]"
-              style={{ fontFamily: "Poppins-SemiBold" }}
-              numberOfLines={1}
-            >
+          <View style={{ flex: 1, marginLeft: 11 }}>
+            <Text style={styles.clientName} numberOfLines={1}>
               {job.client.name}
             </Text>
-            <View className="flex-row items-center">
-              <Ionicons name="star" size={13} color="#1664F6" />
-              <Text
-                className="text-[12px] text-[#003B73] ml-1"
-                style={{ fontFamily: "Poppins-Bold" }}
-              >
-                {job.client.rating}
-              </Text>
-              <Text
-                className="text-[11.5px] text-[#7A9BB8] ml-1"
-                style={{ fontFamily: "Poppins-Regular" }}
-              >
+            <View style={styles.ratingRow}>
+              <Ionicons name="star" size={13} color={colors.brand.royal} />
+              <Text style={styles.ratingVal}>{job.client.rating}</Text>
+              <Text style={styles.ratingCount}>
                 ({job.client.reviews} reviews)
               </Text>
             </View>
           </View>
         </View>
 
-        <View className="bg-[#E6F7FF] px-2.5 py-1 rounded-full border border-[#B8E2F8]">
-          <Text
-            className="text-[11px] text-[#00A8E8]"
-            style={{ fontFamily: "Poppins-Medium" }}
-          >
-            Verified Client
-          </Text>
+        <View style={styles.verifiedPill}>
+          <Text style={styles.verifiedText}>Verified Client</Text>
         </View>
       </View>
 
       {/* Description */}
-      <Text
-        className="text-[14px] text-[#003B73] mb-1.5"
-        style={{ fontFamily: "Poppins-SemiBold" }}
-      >
-        Issue Description
-      </Text>
-      <Text
-        className="text-[13px] text-[#5B7C99] mb-4"
-        style={{ fontFamily: "Poppins-Regular", lineHeight: 20 }}
-      >
-        {job.description}
-      </Text>
+      <Text style={styles.sectionLabel}>Issue Description</Text>
+      <Text style={styles.descText}>{job.description}</Text>
 
       {/* Requirements */}
-      <Text
-        className="text-[14px] text-[#003B73] mb-2"
-        style={{ fontFamily: "Poppins-SemiBold" }}
-      >
-        Client Requirements
-      </Text>
-      <View className="mb-6">
+      <Text style={styles.sectionLabel}>Client Requirements</Text>
+      <View style={styles.reqList}>
         {job.requirements.map((req, idx) => (
-          <View key={idx} className="flex-row items-start mb-2">
+          <View key={idx} style={styles.reqRow}>
             <Ionicons
               name="checkmark-circle"
-              size={16}
-              color="#00A8E8"
-              style={{ marginTop: 2, marginRight: 8 }}
+              size={17}
+              color={colors.brand.royal}
+              style={{ marginTop: 1, marginRight: 8 }}
             />
-            <Text
-              className="text-[12.5px] text-[#334E68] flex-1"
-              style={{ fontFamily: "Poppins-Regular", lineHeight: 18 }}
-            >
-              {req}
-            </Text>
+            <Text style={styles.reqText}>{req}</Text>
           </View>
         ))}
-      </View>
-
-      {/* Action Buttons */}
-      <View className="flex-row items-center gap-2.5">
-        <View className="flex-1">
-          <GlossyButton
-            title="Custom Quote"
-            variant="whiteBlue"
-            size="md"
-            onPress={() => onRequestCustomQuote(job)}
-          />
-        </View>
-
-        <View className="flex-1">
-          <GlossyButton
-            title={isApplied ? "Applied ✓" : "Accept Job"}
-            variant="blue"
-            size="md"
-            onPress={() => onAcceptJob(job)}
-          />
-        </View>
       </View>
     </BaseBottomSheet>
   );
 }
 
+const styles = StyleSheet.create({
+  heroBox: {
+    width: "100%",
+    height: 176,
+    borderRadius: 24,
+    borderCurve: "continuous",
+    overflow: "hidden",
+    backgroundColor: colors.brand.iceTint,
+    borderWidth: 1,
+    borderColor: colors.brand.glassStroke,
+    marginBottom: 14,
+  },
+  heroImg: {
+    width: "100%",
+    height: "100%",
+  },
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 8,
+  },
+  titleText: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 18,
+    color: colors.brand.ink,
+    flex: 1,
+    marginRight: 10,
+  },
+  budgetText: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 18,
+    color: colors.brand.royal,
+    fontVariant: ["tabular-nums"],
+  },
+  metaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingBottom: 14,
+    marginBottom: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.brand.glassStroke,
+  },
+  metaLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  metaDistance: {
+    fontFamily: "Poppins-Medium",
+    fontSize: 12.5,
+    color: colors.brand.slate,
+    marginLeft: 4,
+  },
+  metaPosted: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 12,
+    color: colors.brand.muted,
+  },
+  clientCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 22,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    borderColor: colors.brand.glassStroke,
+    padding: 13,
+    marginBottom: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    ...shadows.card,
+  },
+  clientLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    flex: 1,
+    marginRight: 8,
+  },
+  clientAvatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.brand.iceTint,
+  },
+  clientName: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 13.5,
+    color: colors.brand.ink,
+  },
+  ratingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginTop: 1,
+  },
+  ratingVal: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 12,
+    color: colors.brand.ink,
+    marginLeft: 4,
+  },
+  ratingCount: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 11.5,
+    color: colors.brand.muted,
+    marginLeft: 4,
+  },
+  verifiedPill: {
+    backgroundColor: colors.brand.iceTint,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.brand.glassStroke,
+  },
+  verifiedText: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 11,
+    color: colors.brand.royal,
+  },
+  sectionLabel: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 14,
+    color: colors.brand.ink,
+    marginBottom: 7,
+  },
+  descText: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 13,
+    lineHeight: 20,
+    color: colors.brand.slate,
+    marginBottom: 16,
+  },
+  reqList: {
+    gap: 8,
+  },
+  reqRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+  },
+  reqText: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 12.5,
+    lineHeight: 19,
+    color: colors.brand.ink,
+    flex: 1,
+  },
+  footerRow: {
+    flexDirection: "row",
+    gap: 10,
+  },
+});

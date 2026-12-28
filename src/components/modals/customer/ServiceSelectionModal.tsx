@@ -1,14 +1,11 @@
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useState } from "react";
-import {
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { colors } from "../../../constants/theme";
 import { Category } from "../../../data/categories";
-import { BaseBottomSheet } from "../common/BaseBottomSheet";
 import { GlossyButton } from "../../motion/GlossyButton";
+import { GlossyCheckbox, GlossyInput } from "../../motion/GlossyFormControls";
+import { BaseBottomSheet } from "../common/BaseBottomSheet";
 
 interface ServiceSelectionModalProps {
   visible: boolean;
@@ -54,114 +51,122 @@ export function ServiceSelectionModal({
     <BaseBottomSheet
       visible={visible}
       onClose={onClose}
-      title="What Service do you need?"
-      subtitle="Choose the specific issue or task"
-      scrollable
+      title="What Service Do You Need?"
+      subtitle="Select one or more tasks to match the best artisan"
       maxHeight="86%"
+      footer={
+        <GlossyButton
+          title={
+            selectedServices.length > 0
+              ? `Find Artisans (${selectedServices.length} selected)`
+              : "Find Nearby Artisans"
+          }
+          variant="blue"
+          size="md"
+          rightIcon="arrow-forward"
+          onPress={handleProceed}
+        />
+      }
     >
       {/* Category Banner Badge */}
-      <View className="flex-row items-center justify-between bg-[#E6F7FF] border border-[#B8E2F8] px-3.5 py-2.5 rounded-2xl mb-4">
-        <View className="flex-row items-center flex-1">
-          <View className="w-8 h-8 rounded-xl bg-[#00A8E8] items-center justify-center mr-2.5">
-            <Ionicons name="construct" size={16} color="white" />
+      <View style={styles.categoryBanner}>
+        <View style={styles.catLeft}>
+          <View style={styles.catIconBox}>
+            <Ionicons name="construct" size={16} color="#FFFFFF" />
           </View>
-          <Text
-            className="text-[14px] text-[#003B73] flex-1"
-            style={{ fontFamily: "Poppins-SemiBold" }}
-            numberOfLines={1}
-          >
+          <Text style={styles.catTitle} numberOfLines={1}>
             {category.title}
           </Text>
         </View>
-        <View className="bg-white/80 px-2 py-0.5 rounded-full border border-[#D6ECFA]">
-          <Text
-            className="text-[11px] text-[#00A8E8]"
-            style={{ fontFamily: "Poppins-Medium" }}
-          >
-            {subServices.length} types
-          </Text>
+        <View style={styles.countPill}>
+          <Text style={styles.countText}>{subServices.length} tasks</Text>
         </View>
       </View>
 
-      {/* Sub-Services Checklist */}
-      <Text
-        className="text-[13px] text-[#5B7C99] mb-2"
-        style={{ fontFamily: "Poppins-Medium" }}
-      >
-        Select sub-service (choose one or more)
-      </Text>
-
-      <View className="mb-4">
-        {subServices.map((sub, idx) => {
-          const isSelected = selectedServices.includes(sub);
-          return (
-            <TouchableOpacity
-              key={idx}
-              activeOpacity={0.7}
-              onPress={() => toggleService(sub)}
-              className={`flex-row items-center p-3 rounded-2xl mb-2 border ${
-                isSelected
-                  ? "bg-[#F0F9FF] border-[#00A8E8]"
-                  : "bg-white border-[#E2EEF8]"
-              }`}
-            >
-              <View
-                className={`w-5 h-5 rounded-md items-center justify-center mr-3 border ${
-                  isSelected
-                    ? "bg-[#00A8E8] border-[#00A8E8]"
-                    : "bg-white border-[#B4D0E5]"
-                }`}
-              >
-                {isSelected && (
-                  <Ionicons name="checkmark" size={14} color="white" />
-                )}
-              </View>
-              <Text
-                className={`text-[13.5px] flex-1 ${
-                  isSelected ? "text-[#003B73]" : "text-[#2C4A63]"
-                }`}
-                style={{
-                  fontFamily: isSelected ? "Poppins-SemiBold" : "Poppins-Regular",
-                }}
-              >
-                {sub}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
+      {/* Sub-Services Checkboxes */}
+      <Text style={styles.sectionLabel}>Select Tasks</Text>
+      <View style={styles.checkList}>
+        {subServices.map((sub, idx) => (
+          <GlossyCheckbox
+            key={`${sub}-${idx}`}
+            label={sub}
+            checked={selectedServices.includes(sub)}
+            onToggle={() => toggleService(sub)}
+          />
+        ))}
       </View>
 
       {/* Optional Note */}
-      <Text
-        className="text-[13px] text-[#5B7C99] mb-1.5"
-        style={{ fontFamily: "Poppins-Medium" }}
-      >
-        Additional description <Text className="text-[#9BB7CF]">(Optional)</Text>
-      </Text>
-      <TextInput
+      <GlossyInput
+        label="Additional Description"
+        optionalTag="(Optional)"
         value={notes}
         onChangeText={setNotes}
         placeholder="E.g., The leak is under the kitchen sink, water is dripping quickly..."
-        placeholderTextColor="#9BB7CF"
         multiline
         numberOfLines={3}
-        className="bg-[#F8FCFF] border border-[#D6ECFA] rounded-2xl p-3.5 text-[13px] text-[#003B73] mb-5"
-        style={{ fontFamily: "Poppins-Regular", height: 78, textAlignVertical: "top" }}
-      />
-
-      {/* Primary CTA */}
-      <GlossyButton
-        title={
-          selectedServices.length > 0
-            ? `Find Artisans (${selectedServices.length} selected)`
-            : "Find Nearby Artisans"
-        }
-        variant="blue"
-        size="md"
-        rightIcon="chevron-forward"
-        onPress={handleProceed}
+        containerStyle={{ marginTop: 14, marginBottom: 4 }}
       />
     </BaseBottomSheet>
   );
 }
 
+const styles = StyleSheet.create({
+  categoryBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: colors.brand.iceTint,
+    borderWidth: 1,
+    borderColor: colors.brand.glassStroke,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderRadius: 20,
+    borderCurve: "continuous",
+    marginBottom: 16,
+  },
+  catLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    flex: 1,
+    marginRight: 10,
+  },
+  catIconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    borderCurve: "continuous",
+    backgroundColor: colors.brand.royal,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 10,
+  },
+  catTitle: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 14,
+    color: colors.brand.ink,
+    flex: 1,
+  },
+  countPill: {
+    backgroundColor: "#FFFFFF",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.brand.glassStroke,
+  },
+  countText: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 11,
+    color: colors.brand.royal,
+  },
+  sectionLabel: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 13,
+    color: colors.brand.ink,
+    marginBottom: 10,
+  },
+  checkList: {
+    gap: 8,
+  },
+});
