@@ -12,7 +12,11 @@ import {
   queryClient,
 } from "@/lib/queryClient";
 import { setUnauthorizedHandler } from "@/lib/apiClient";
-import { resolvePostAuthRoute, useAuthSession } from "@/hooks/useAuth";
+import {
+  isArtisanSessionVerified,
+  resolvePostAuthRoute,
+  useAuthSession,
+} from "@/hooks/useAuth";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useFonts } from "expo-font";
 import { LinearGradient } from "expo-linear-gradient";
@@ -68,17 +72,28 @@ function SessionGate() {
     };
   }, [router, showIsland]);
 
-  // On cold start, if a valid session exists and user is sitting on the launcher screen, route them automatically
+  // Enforce Uber-style session & Artisan KYC Approval Gate across route transitions
   useEffect(() => {
-    if (isLoading || hasAutoRouted.current) return;
-    if (session?.user) {
+    if (isLoading || !session?.user) return;
+
+    const segs = segments as string[];
+    const topSegment = segs[0] || "";
+    const onRootLauncher = segs.length === 0 || (segs.length === 1 && topSegment === "index");
+    const targetRoute = resolvePostAuthRoute(session);
+
+    if (onRootLauncher && !hasAutoRouted.current) {
       hasAutoRouted.current = true;
-      const segs = segments as string[];
-      const onRootLauncher =
-        segs.length === 0 || (segs.length === 1 && segs[0] === "index");
-      if (onRootLauncher) {
-        router.replace(resolvePostAuthRoute(session) as any);
-      }
+      router.replace(targetRoute as any);
+      return;
+    }
+
+    // Strict Gate: Unverified artisans cannot enter live /(tabs) dispatch dashboard
+    if (
+      session.user.role === "artisan" &&
+      topSegment === "(tabs)" &&
+      !isArtisanSessionVerified(session)
+    ) {
+      router.replace(targetRoute as any);
     }
   }, [isLoading, router, segments, session]);
 

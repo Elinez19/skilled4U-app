@@ -3,6 +3,9 @@ export const queryKeys = {
     all: ["auth"] as const,
     me: () => ["auth", "me"] as const,
   },
+  notifications: {
+    all: ["notifications"] as const,
+  },
   categories: {
     all: ["categories"] as const,
   },

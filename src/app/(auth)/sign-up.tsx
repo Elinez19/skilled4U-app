@@ -14,6 +14,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import {
+  Alert,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -91,6 +92,21 @@ export default function SignUpScreen() {
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "Could not sign up with Google";
+      if (/role mismatch|different role/i.test(message)) {
+        const otherRole = role === "artisan" ? "customer" : "artisan";
+        const otherLabel = otherRole === "artisan" ? "Artisan" : "Client";
+        Alert.alert(
+          "Account Registered Under Different Role",
+          `${message}\n\nEach email on Skilled4U is strictly bound to one role. Switch to ${otherLabel} sign-in or choose another Google account.`,
+          [
+            { text: "Use Another Account", style: "cancel" },
+            {
+              text: `Switch to ${otherLabel}`,
+              onPress: () => router.replace(`/(auth)/sign-in?role=${otherRole}`),
+            },
+          ]
+        );
+      }
       Toast.show({
         type: "error",
         text1: "Google Sign-Up Failed",

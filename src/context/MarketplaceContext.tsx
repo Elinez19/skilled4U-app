@@ -14,7 +14,12 @@ import { images } from "../constants/images";
 import { Artisan, ARTISANS } from "../data/artisans";
 import { Category, POPULAR_CATEGORIES } from "../data/categories";
 import { useArtisans, useUpdateArtisanMeMutation } from "../hooks/useArtisans";
-import { toMobileRole, useAuthSession } from "../hooks/useAuth";
+import {
+  toMobileRole,
+  useAuthSession,
+  useBackendNotifications,
+  useMarkNotificationsReadMutation,
+} from "../hooks/useAuth";
 import {
   useBookings,
   useCreateBookingMutation,
@@ -537,6 +542,8 @@ export function MarketplaceProvider({
   const artisansQuery = useArtisans({ kycStatus: "verified" });
   const bookingsQuery = useBookings(isAuthenticated);
   const paymentsQuery = usePayments(isAuthenticated);
+  const backendNotificationsQuery = useBackendNotifications(isAuthenticated);
+  const markBackendNotifReadMutation = useMarkNotificationsReadMutation();
 
   const createBookingMutation = useCreateBookingMutation();
   const updateBookingMutation = useUpdateBookingStatusMutation();
@@ -560,8 +567,65 @@ export function MarketplaceProvider({
   const [localArtisanBalance, setLocalArtisanBalance] = useState(165000);
   const [localTransactions, setLocalTransactions] =
     useState<WalletTransaction[]>(INITIAL_TRANSACTIONS);
-  const [notifications, setNotifications] =
+  const [localNotifications, setNotifications] =
     useState<AppNotification[]>(INITIAL_NOTIFICATIONS);
+
+  const notifications: AppNotification[] = useMemo(() => {
+    const serverRows = backendNotificationsQuery.data?.notifications;
+    if (!isAuthenticated || !serverRows || serverRows.length === 0) {
+      return localNotifications;
+    }
+
+    const mappedServer: AppNotification[] = serverRows.map((row) => {
+      const route =
+        typeof row.data?.route === "string"
+          ? row.data.route
+          : row.type.startsWith("kyc_")
+            ? "/artisan-status"
+            : undefined;
+      const icon: keyof typeof Ionicons.glyphMap =
+        row.type === "kyc_approved"
+          ? "shield-checkmark"
+          : row.type === "kyc_resubmission_required" ||
+              row.type === "kyc_reverification_required"
+            ? "alert-circle"
+            : row.type === "kyc_rejected"
+              ? "close-circle"
+              : "notifications";
+      const created = new Date(row.createdAt);
+      const timeAgo = Number.isNaN(created.getTime())
+        ? "Just now"
+        : created.toLocaleDateString("en-US", {
+            month: "short",
+            day: "numeric",
+          });
+
+      return {
+        id: row.id,
+        category: row.type.startsWith("kyc_") ? "Bookings" : "Messages",
+        title: row.title,
+        subtitle: row.body,
+        details: row.body,
+        timeAgo,
+        timeGroup: row.isRead ? "earlier" : "new",
+        unread: !row.isRead,
+        icon,
+        actionLabel:
+          row.type === "kyc_resubmission_required"
+            ? "Fix & Re-Submit"
+            : row.type === "kyc_approved"
+              ? "Go Online"
+              : "View",
+        route,
+      };
+    });
+
+    const serverIds = new Set(mappedServer.map((n) => n.id));
+    return [
+      ...mappedServer,
+      ...localNotifications.filter((n) => !serverIds.has(n.id)),
+    ];
+  }, [backendNotificationsQuery.data?.notifications, isAuthenticated, localNotifications]);
   const [notifPrefs, setNotifPrefs] =
     useState<NotificationPrefs>(DEFAULT_PREFS);
   const [liveAlert, setLiveAlert] = useState<LiveAlertData | null>(null);
@@ -1103,19 +1167,28 @@ export function MarketplaceProvider({
     [artisanBalance, pushNotification]
   );
 
-  const markNotificationRead = useCallback((id: string) => {
-    setNotifications((prev) =>
-      prev.map((n) =>
-        n.id === id ? { ...n, unread: false, timeGroup: "earlier" } : n
-      )
-    );
-  }, []);
+  const markNotificationRead = useCallback(
+    (id: string) => {
+      setNotifications((prev) =>
+        prev.map((n) =>
+          n.id === id ? { ...n, unread: false, timeGroup: "earlier" } : n
+        )
+      );
+      if (isAuthenticated && id.startsWith("ntf_")) {
+        markBackendNotifReadMutation.mutate({ ids: [id] });
+      }
+    },
+    [isAuthenticated, markBackendNotifReadMutation]
+  );
 
   const markAllNotificationsRead = useCallback(() => {
     setNotifications((prev) =>
       prev.map((n) => ({ ...n, unread: false, timeGroup: "earlier" }))
     );
-  }, []);
+    if (isAuthenticated) {
+      markBackendNotifReadMutation.mutate({ markAll: true });
+    }
+  }, [isAuthenticated, markBackendNotifReadMutation]);
 
   const clearAllNotifications = useCallback(() => {
     setNotifications([]);

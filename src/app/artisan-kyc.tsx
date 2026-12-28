@@ -5,7 +5,10 @@ import { GlossyBackdrop, GlossyButton, GlossyCard } from "@/components/motion";
 import { colors, shadows } from "@/constants/theme";
 import { useMarketplace } from "@/context/MarketplaceContext";
 import { useArtisanMe } from "@/hooks/useArtisans";
-import { useArtisanOnboardingMutation } from "@/hooks/useAuth";
+import {
+  useArtisanOnboardingMutation,
+  useUploadKycDocumentMutation,
+} from "@/hooks/useAuth";
 import { resolveMediaUrl } from "@/lib/apiClient";
 import { artisanKycSchema, extractZodErrors } from "@/lib/validators/auth";
 import { useDynamicIsland } from "@/motion/DynamicIslandContext";
@@ -83,6 +86,15 @@ const NIGERIAN_BANKS = [
   { label: "Providus Bank", value: "Providus Bank" },
 ];
 
+const GUARANTOR_RELATIONSHIPS = [
+  { label: "Spouse / Partner", value: "Spouse" },
+  { label: "Parent", value: "Parent" },
+  { label: "Sibling", value: "Sibling" },
+  { label: "Trade Master / Supervisor", value: "Trade Master" },
+  { label: "Community / Religious Leader", value: "Community Leader" },
+  { label: "Close Relative / Friend", value: "Relative / Friend" },
+];
+
 type KycFieldKey =
   | "ninNumber"
   | "kycIdType"
@@ -90,7 +102,11 @@ type KycFieldKey =
   | "bankAccountNumber"
   | "bankAccountName"
   | "kycSelfieUrl"
-  | "kycIdDocumentUrl";
+  | "kycIdDocumentUrl"
+  | "guarantorName"
+  | "guarantorPhone"
+  | "guarantorRelationship"
+  | "termsAccepted";
 
 export default function ArtisanKycScreen() {
   const router = useRouter();
@@ -103,6 +119,7 @@ export default function ArtisanKycScreen() {
   );
   const artisan = artisanMeQuery.data ?? contextArtisan;
   const kycMutation = useArtisanOnboardingMutation();
+  const uploadMutation = useUploadKycDocumentMutation();
 
   const [ninNumber, setNinNumber] = useState("");
   const [kycIdType, setKycIdType] = useState<KycIdType>("nin_slip");
@@ -113,17 +130,38 @@ export default function ArtisanKycScreen() {
   const [bankAccountName, setBankAccountName] = useState(
     artisan?.bankAccountName || artisan?.name || authUser?.name || ""
   );
-  const [selfieDataUri, setSelfieDataUri] = useState<string>(
-    artisan?.kycSelfieUrl ? resolveMediaUrl(artisan.kycSelfieUrl) || "" : ""
+  const [selfieUrl, setSelfieUrl] = useState<string>(
+    artisan?.kycSelfieUrl || ""
   );
-  const [idDocDataUri, setIdDocDataUri] = useState<string>(
-    artisan?.kycIdDocumentUrl
-      ? resolveMediaUrl(artisan.kycIdDocumentUrl) || ""
-      : ""
+  const [selfieSource, setSelfieSource] = useState<"camera" | "gallery">(
+    artisan?.kycSelfieSource || "camera"
   );
+  const [idDocUrl, setIdDocUrl] = useState<string>(
+    artisan?.kycIdDocumentUrl || ""
+  );
+  const [tradeCertUrl, setTradeCertUrl] = useState<string>(
+    artisan?.tradeCertificateUrl || ""
+  );
+  const [proofOfAddressUrl, setProofOfAddressUrl] = useState<string>(
+    artisan?.kycProofOfAddressUrl || ""
+  );
+  const [guarantorName, setGuarantorName] = useState(
+    artisan?.guarantorName || ""
+  );
+  const [guarantorPhone, setGuarantorPhone] = useState(
+    artisan?.guarantorPhone || ""
+  );
+  const [guarantorRelationship, setGuarantorRelationship] = useState(
+    artisan?.guarantorRelationship || ""
+  );
+  const [termsAccepted, setTermsAccepted] = useState<boolean>(
+    Boolean(artisan?.termsAcceptedAt)
+  );
+  const [uploadingTarget, setUploadingTarget] = useState<string | null>(null);
 
   const [showIdTypeModal, setShowIdTypeModal] = useState(false);
   const [showBankModal, setShowBankModal] = useState(false);
+  const [showRelationModal, setShowRelationModal] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<
     Partial<Record<KycFieldKey, string>>
   >({});
@@ -143,11 +181,27 @@ export default function ArtisanKycScreen() {
     ) {
       setKycIdType(artisan.kycIdType as KycIdType);
     }
-    if (!selfieDataUri && artisan.kycSelfieUrl) {
-      setSelfieDataUri(resolveMediaUrl(artisan.kycSelfieUrl) || "");
+    if (!selfieUrl && artisan.kycSelfieUrl) setSelfieUrl(artisan.kycSelfieUrl);
+    if (!idDocUrl && artisan.kycIdDocumentUrl) {
+      setIdDocUrl(artisan.kycIdDocumentUrl);
     }
-    if (!idDocDataUri && artisan.kycIdDocumentUrl) {
-      setIdDocDataUri(resolveMediaUrl(artisan.kycIdDocumentUrl) || "");
+    if (!tradeCertUrl && artisan.tradeCertificateUrl) {
+      setTradeCertUrl(artisan.tradeCertificateUrl);
+    }
+    if (!proofOfAddressUrl && artisan.kycProofOfAddressUrl) {
+      setProofOfAddressUrl(artisan.kycProofOfAddressUrl);
+    }
+    if (!guarantorName && artisan.guarantorName) {
+      setGuarantorName(artisan.guarantorName);
+    }
+    if (!guarantorPhone && artisan.guarantorPhone) {
+      setGuarantorPhone(artisan.guarantorPhone);
+    }
+    if (!guarantorRelationship && artisan.guarantorRelationship) {
+      setGuarantorRelationship(artisan.guarantorRelationship);
+    }
+    if (artisan.termsAcceptedAt && !termsAccepted) {
+      setTermsAccepted(true);
     }
   }, [artisan]);
 
@@ -157,8 +211,11 @@ export default function ArtisanKycScreen() {
     }
   };
 
-  const pickImageAsDataUri = async (
-    target: "selfie" | "idDoc",
+  const rejectedFields = artisan?.kycRejectedFields || [];
+  const isFieldFlagged = (key: string) => rejectedFields.includes(key);
+
+  const pickAndUploadDocument = async (
+    target: "selfie" | "id_front" | "trade_certificate" | "proof_of_address",
     source: "camera" | "library"
   ) => {
     try {
@@ -178,7 +235,7 @@ export default function ArtisanKycScreen() {
         mediaTypes: ["images"],
         allowsEditing: true,
         aspect: target === "selfie" ? [1, 1] : [4, 3],
-        quality: 0.35,
+        quality: 0.45,
         base64: true,
         cameraType:
           target === "selfie"
@@ -205,20 +262,42 @@ export default function ArtisanKycScreen() {
 
       const mime = asset.mimeType || "image/jpeg";
       const dataUri = `data:${mime};base64,${asset.base64}`;
+      const captureSource = source === "camera" ? "camera" : "gallery";
+
+      setUploadingTarget(target);
+      let finalRef = dataUri;
+      try {
+        const uploaded = await uploadMutation.mutateAsync({
+          documentType: target,
+          dataUri,
+          captureSource,
+        });
+        finalRef = uploaded.url;
+      } catch {
+        // Fallback: onboarding endpoint also externalizes inline data URIs safely
+        finalRef = dataUri;
+      } finally {
+        setUploadingTarget(null);
+      }
 
       if (target === "selfie") {
-        setSelfieDataUri(dataUri);
+        setSelfieUrl(finalRef);
+        setSelfieSource(captureSource);
         clearError("kycSelfieUrl");
-      } else {
-        setIdDocDataUri(dataUri);
+      } else if (target === "id_front") {
+        setIdDocUrl(finalRef);
         clearError("kycIdDocumentUrl");
+      } else if (target === "trade_certificate") {
+        setTradeCertUrl(finalRef);
+      } else {
+        setProofOfAddressUrl(finalRef);
       }
     } catch (err) {
+      setUploadingTarget(null);
       Toast.show({
         type: "error",
         text1: "Image Picker Error",
-        text2:
-          err instanceof Error ? err.message : "Could not capture image.",
+        text2: err instanceof Error ? err.message : "Could not capture image.",
       });
     }
   };
@@ -239,8 +318,12 @@ export default function ArtisanKycScreen() {
       bankName,
       bankAccountNumber: bankAccountNumber.replace(/\D/g, ""),
       bankAccountName,
-      kycSelfieUrl: selfieDataUri,
-      kycIdDocumentUrl: idDocDataUri,
+      kycSelfieUrl: selfieUrl,
+      kycIdDocumentUrl: idDocUrl,
+      guarantorName,
+      guarantorPhone,
+      guarantorRelationship,
+      termsAccepted,
     });
 
     if (!parsed.success) {
@@ -249,7 +332,7 @@ export default function ArtisanKycScreen() {
       setFieldErrors(nextErrors);
       Toast.show({
         type: "error",
-        text1: "Incomplete KYC Details",
+        text1: "Incomplete Application",
         text2: firstMessage,
       });
       return;
@@ -260,19 +343,22 @@ export default function ArtisanKycScreen() {
       await kycMutation.mutateAsync({
         step: "kyc_submission",
         ...parsed.data,
+        kycSelfieSource: selfieSource,
+        tradeCertificateUrl: tradeCertUrl || undefined,
+        kycProofOfAddressUrl: proofOfAddressUrl || undefined,
       });
       await artisanMeQuery.refetch();
       Toast.show({
         type: "success",
-        text1: "KYC Submitted!",
-        text2: "Skilled4U Trust & Safety will review your verification shortly.",
+        text1: "Application Submitted!",
+        text2: "Our admin team has been notified and will review shortly.",
       });
       showIsland({
-        title: "KYC Documents Submitted",
-        subtitle: "Your NIN & bank payout details are now under review",
+        title: "Application Sent for Admin Review",
+        subtitle: "We'll alert you the moment you're approved",
         tone: "success",
       });
-      router.back();
+      router.replace("/artisan-status" as any);
     } catch (err) {
       const msg =
         err instanceof Error
@@ -280,7 +366,7 @@ export default function ArtisanKycScreen() {
           : "Could not submit KYC verification.";
       Toast.show({
         type: "error",
-        text1: "KYC Submission Failed",
+        text1: "Submission Failed",
         text2: msg,
       });
       showIsland({
@@ -291,10 +377,17 @@ export default function ArtisanKycScreen() {
     }
   };
 
-  const kycStatus = artisan?.kycStatus || "pending";
-  const hasSubmittedKyc = Boolean(
-    artisan?.ninMasked || artisan?.ninNumber || artisan?.kycSelfieUrl
-  );
+  const kycStatus = artisan?.kycStatus || "not_submitted";
+  const isResubmission =
+    kycStatus === "resubmission_required" ||
+    kycStatus === "rejected" ||
+    kycStatus === "reverification_required";
+  const isPendingReview =
+    kycStatus === "pending_review" || kycStatus === "under_review";
+  const isRegulated =
+    Boolean(artisan?.trade) &&
+    /electri|solar|inverter|ac|refrigerat|hvac|gas/i.test(artisan?.trade || "");
+
   const selectedIdLabel =
     ID_TYPE_OPTIONS.find((o) => o.value === kycIdType)?.label ||
     "NIN Slip / Digital NIN";
@@ -309,34 +402,37 @@ export default function ArtisanKycScreen() {
           title: "Identity Verified",
           body: `Your NIN (${artisan?.ninMasked || "verified"}) and payout account are approved. You are eligible for live dispatch and escrow payouts.`,
         }
-      : kycStatus === "rejected"
+      : isResubmission
         ? {
             bg: "#FEF2F2",
             border: "#FECACA",
             iconColor: "#DC2626",
             icon: "alert-circle" as const,
-            title: "KYC Rejected — Action Needed",
+            title: "Action Required — Fix Flagged Items",
             body:
               artisan?.kycRejectionReason ||
-              "Your submitted NIN or ID photo could not be verified. Please re-upload clear photos and re-submit below.",
+              "Your submitted documents need a quick update. Fix the highlighted sections below and re-submit.",
           }
-        : hasSubmittedKyc
+        : isPendingReview
           ? {
               bg: "#EFF6FF",
               border: "#BFDBFE",
               iconColor: colors.brand.royal,
               icon: "time-outline" as const,
-              title: "Verification Under Review",
-              body: `We received your documents (NIN ${artisan?.ninMasked || "submitted"}). Trust & Safety reviews submissions within 24 hours.`,
+              title: "Verification Under Admin Review",
+              body: `We received your documents (NIN ${artisan?.ninMasked || "submitted"}). Trust & Safety reviews applications within 24 hours.`,
             }
           : {
               bg: "#FFFBEB",
               border: "#FDE68A",
               iconColor: "#D97706",
               icon: "document-text-outline" as const,
-              title: "Complete Your KYC Verification",
-              body: "Submit your 11-digit NIN, live selfie, government ID, and 10-digit NUBAN settlement account to get verified.",
+              title: "Final Step: Identity, Guarantor & Payout KYC",
+              body: "Submit your 11-digit NIN, live selfie, government ID, emergency contact, and 10-digit NUBAN bank account so our admin team can approve your profile.",
             };
+
+  const renderPreviewUri = (ref: string) =>
+    ref.startsWith("data:image/") ? ref : resolveMediaUrl(ref) || ref;
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
@@ -345,18 +441,22 @@ export default function ArtisanKycScreen() {
       <View className="flex-row items-center justify-between px-5 pt-2 pb-3">
         <View className="flex-row items-center">
           <TouchableOpacity
-            onPress={() => router.back()}
+            onPress={() =>
+              router.canGoBack()
+                ? router.back()
+                : router.replace("/artisan-status" as any)
+            }
             className="w-10 h-10 rounded-full bg-white border border-[#D6ECFA] items-center justify-center mr-3"
           >
             <Ionicons name="arrow-back" size={20} color="#003B73" />
           </TouchableOpacity>
           <View>
-            <Text style={styles.pageTitle}>Artisan KYC</Text>
-            <Text style={styles.pageSub}>Identity & Payout Verification</Text>
+            <Text style={styles.pageTitle}>Artisan Verification</Text>
+            <Text style={styles.pageSub}>Identity, Safety &amp; Payout KYC</Text>
           </View>
         </View>
 
-        {artisanMeQuery.isFetching ? (
+        {artisanMeQuery.isFetching || uploadingTarget ? (
           <ActivityIndicator size="small" color={colors.brand.royal} />
         ) : null}
       </View>
@@ -419,15 +519,21 @@ export default function ArtisanKycScreen() {
                   {artisan?.bankAccountNumber || "Not set"}
                 </Text>
               </View>
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Guarantor</Text>
+                <Text style={styles.summaryValue}>
+                  {artisan?.guarantorName || "On file"}
+                </Text>
+              </View>
               <View style={[styles.summaryRow, { borderBottomWidth: 0 }]}>
-                <Text style={styles.summaryLabel}>Account Name</Text>
+                <Text style={styles.summaryLabel}>Account Holder</Text>
                 <Text style={styles.summaryValue}>
                   {artisan?.bankAccountName || artisan?.name || "—"}
                 </Text>
               </View>
 
               <GlossyButton
-                title="Update Payout / Profile Details"
+                title="Update Profile Details"
                 variant="whiteBlue"
                 rightIcon="chevron-forward"
                 onPress={() => router.push("/profile-details")}
@@ -436,7 +542,13 @@ export default function ArtisanKycScreen() {
             </GlossyCard>
           ) : (
             <View style={styles.formCard}>
-              <Text style={styles.sectionTitle}>1. National Identity (NIN)</Text>
+              {/* 1. National Identity */}
+              <View className="flex-row items-center justify-between">
+                <Text style={styles.sectionTitle}>1. National Identity (NIN)</Text>
+                {isFieldFlagged("nin") ? (
+                  <Text style={styles.flagBadge}>Needs Fix</Text>
+                ) : null}
+              </View>
               <Text style={styles.sectionHint}>
                 Encrypted with AES-256-GCM at rest. Never shared with clients.
               </Text>
@@ -463,18 +575,29 @@ export default function ArtisanKycScreen() {
                 className="mb-5"
               />
 
-              <Text style={styles.sectionTitle}>2. Verification Photos</Text>
+              {/* 2. Verification Photos */}
+              <Text style={styles.sectionTitle}>2. Identity &amp; Trade Documents</Text>
               <Text style={styles.sectionHint}>
-                Take a clear live selfie and upload your matching government ID.
+                Use your camera for a clear live selfie and upload matching government ID.
               </Text>
 
               {/* Live Selfie Picker */}
               <View className="mb-4">
-                <Text style={styles.fieldLabel}>Live KYC Selfie</Text>
-                <View style={styles.uploadBox}>
-                  {selfieDataUri ? (
+                <View className="flex-row items-center justify-between mb-1.5">
+                  <Text style={styles.fieldLabel}>Live KYC Selfie *</Text>
+                  {isFieldFlagged("selfie") ? (
+                    <Text style={styles.flagBadge}>Fix Selfie</Text>
+                  ) : null}
+                </View>
+                <View
+                  style={[
+                    styles.uploadBox,
+                    isFieldFlagged("selfie") ? styles.uploadBoxFlagged : null,
+                  ]}
+                >
+                  {selfieUrl ? (
                     <Image
-                      source={{ uri: selfieDataUri }}
+                      source={{ uri: renderPreviewUri(selfieUrl) }}
                       style={styles.previewThumb}
                       resizeMode="cover"
                     />
@@ -490,18 +613,22 @@ export default function ArtisanKycScreen() {
 
                   <View className="flex-1 ml-3">
                     <Text style={styles.uploadTitle}>
-                      {selfieDataUri ? "Selfie Attached ✓" : "Capture Live Selfie"}
+                      {uploadingTarget === "selfie"
+                        ? "Uploading Selfie..."
+                        : selfieUrl
+                          ? `Selfie Attached (${selfieSource}) ✓`
+                          : "Capture Live Selfie"}
                     </Text>
                     <View className="flex-row gap-2 mt-2">
                       <Pressable
-                        onPress={() => pickImageAsDataUri("selfie", "camera")}
+                        onPress={() => pickAndUploadDocument("selfie", "camera")}
                         style={styles.uploadChipBlue}
                       >
                         <Ionicons name="camera-outline" size={14} color="#FFF" />
                         <Text style={styles.uploadChipBlueText}>Camera</Text>
                       </Pressable>
                       <Pressable
-                        onPress={() => pickImageAsDataUri("selfie", "library")}
+                        onPress={() => pickAndUploadDocument("selfie", "library")}
                         style={styles.uploadChipLight}
                       >
                         <Ionicons
@@ -520,12 +647,24 @@ export default function ArtisanKycScreen() {
               </View>
 
               {/* Government ID Document Picker */}
-              <View className="mb-5">
-                <Text style={styles.fieldLabel}>Government ID Photo</Text>
-                <View style={styles.uploadBox}>
-                  {idDocDataUri ? (
+              <View className="mb-4">
+                <View className="flex-row items-center justify-between mb-1.5">
+                  <Text style={styles.fieldLabel}>Government ID Photo *</Text>
+                  {isFieldFlagged("id_document") ? (
+                    <Text style={styles.flagBadge}>Fix ID</Text>
+                  ) : null}
+                </View>
+                <View
+                  style={[
+                    styles.uploadBox,
+                    isFieldFlagged("id_document")
+                      ? styles.uploadBoxFlagged
+                      : null,
+                  ]}
+                >
+                  {idDocUrl ? (
                     <Image
-                      source={{ uri: idDocDataUri }}
+                      source={{ uri: renderPreviewUri(idDocUrl) }}
                       style={styles.previewThumb}
                       resizeMode="cover"
                     />
@@ -541,20 +680,26 @@ export default function ArtisanKycScreen() {
 
                   <View className="flex-1 ml-3">
                     <Text style={styles.uploadTitle}>
-                      {idDocDataUri
-                        ? "ID Document Attached ✓"
-                        : "Upload Government ID"}
+                      {uploadingTarget === "id_front"
+                        ? "Uploading ID..."
+                        : idDocUrl
+                          ? "ID Document Attached ✓"
+                          : "Upload Government ID"}
                     </Text>
                     <View className="flex-row gap-2 mt-2">
                       <Pressable
-                        onPress={() => pickImageAsDataUri("idDoc", "camera")}
+                        onPress={() =>
+                          pickAndUploadDocument("id_front", "camera")
+                        }
                         style={styles.uploadChipBlue}
                       >
                         <Ionicons name="camera-outline" size={14} color="#FFF" />
                         <Text style={styles.uploadChipBlueText}>Scan</Text>
                       </Pressable>
                       <Pressable
-                        onPress={() => pickImageAsDataUri("idDoc", "library")}
+                        onPress={() =>
+                          pickAndUploadDocument("id_front", "library")
+                        }
                         style={styles.uploadChipLight}
                       >
                         <Ionicons
@@ -574,13 +719,142 @@ export default function ArtisanKycScreen() {
                 ) : null}
               </View>
 
-              <Text style={styles.sectionTitle}>3. Escrow Payout Bank Account</Text>
+              {/* Optional Trade Certificate (Highlighted for Electrical/AC/Solar) */}
+              <View className="mb-5">
+                <View className="flex-row items-center justify-between mb-1.5">
+                  <Text style={styles.fieldLabel}>
+                    Trade Certificate / License{" "}
+                    <Text style={{ color: colors.brand.slate, fontFamily: "Poppins-Regular" }}>
+                      ({isRegulated ? "Recommended for your trade" : "Optional"})
+                    </Text>
+                  </Text>
+                  {isFieldFlagged("trade_certificate") ? (
+                    <Text style={styles.flagBadge}>Fix Cert</Text>
+                  ) : null}
+                </View>
+                <View style={styles.uploadBox}>
+                  {tradeCertUrl ? (
+                    <Image
+                      source={{ uri: renderPreviewUri(tradeCertUrl) }}
+                      style={styles.previewThumb}
+                      resizeMode="cover"
+                    />
+                  ) : (
+                    <View style={styles.previewPlaceholder}>
+                      <Ionicons
+                        name="ribbon-outline"
+                        size={30}
+                        color={colors.brand.royal}
+                      />
+                    </View>
+                  )}
+                  <View className="flex-1 ml-3">
+                    <Text style={styles.uploadTitle}>
+                      {uploadingTarget === "trade_certificate"
+                        ? "Uploading Certificate..."
+                        : tradeCertUrl
+                          ? "Certificate Attached ✓"
+                          : "Upload Trade / Guild Certificate"}
+                    </Text>
+                    <View className="flex-row gap-2 mt-2">
+                      <Pressable
+                        onPress={() =>
+                          pickAndUploadDocument("trade_certificate", "camera")
+                        }
+                        style={styles.uploadChipLight}
+                      >
+                        <Ionicons
+                          name="camera-outline"
+                          size={14}
+                          color={colors.brand.royal}
+                        />
+                        <Text style={styles.uploadChipLightText}>Camera</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() =>
+                          pickAndUploadDocument("trade_certificate", "library")
+                        }
+                        style={styles.uploadChipLight}
+                      >
+                        <Ionicons
+                          name="image-outline"
+                          size={14}
+                          color={colors.brand.royal}
+                        />
+                        <Text style={styles.uploadChipLightText}>Gallery</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                </View>
+              </View>
+
+              {/* 3. Emergency Contact / Guarantor */}
+              <View className="flex-row items-center justify-between">
+                <Text style={styles.sectionTitle}>
+                  3. Emergency Contact / Guarantor
+                </Text>
+                {isFieldFlagged("guarantor") ? (
+                  <Text style={styles.flagBadge}>Needs Fix</Text>
+                ) : null}
+              </View>
               <Text style={styles.sectionHint}>
-                Completed job payouts are settled directly to this Nigerian NUBAN account.
+                Required for in-home customer &amp; partner safety verification.
+              </Text>
+
+              <InputField
+                label="Guarantor Full Name *"
+                placeholder="e.g. Musa Ibrahim"
+                value={guarantorName}
+                onChangeText={(val) => {
+                  setGuarantorName(val);
+                  clearError("guarantorName");
+                }}
+                error={fieldErrors.guarantorName}
+                autoCapitalize="words"
+                leftIcon="people-outline"
+              />
+
+              <SelectField
+                label="Relationship *"
+                placeholder="Select relationship"
+                value={guarantorRelationship}
+                onPress={() => setShowRelationModal(true)}
+                className="mb-2"
+              />
+              {fieldErrors.guarantorRelationship ? (
+                <Text style={[styles.errorText, { marginBottom: 10 }]}>
+                  {fieldErrors.guarantorRelationship}
+                </Text>
+              ) : null}
+
+              <InputField
+                label="Guarantor Phone Number *"
+                placeholder="e.g. +234 803 123 4567"
+                value={guarantorPhone}
+                onChangeText={(val) => {
+                  setGuarantorPhone(val);
+                  clearError("guarantorPhone");
+                }}
+                error={fieldErrors.guarantorPhone}
+                keyboardType="phone-pad"
+                leftIcon="call-outline"
+              />
+
+              {/* 4. Payout Bank Account */}
+              <View className="flex-row items-center justify-between mt-2">
+                <Text style={styles.sectionTitle}>
+                  4. Escrow Payout Bank Account
+                </Text>
+                {isFieldFlagged("bank_account") ? (
+                  <Text style={styles.flagBadge}>Needs Fix</Text>
+                ) : null}
+              </View>
+              <Text style={styles.sectionHint}>
+                Account name should match your legal ID name for 90% NUBAN payouts.
               </Text>
 
               <SelectField
-                label="Settlement Bank"
+                label="Settlement Bank *"
                 placeholder="Select your bank"
                 value={bankName}
                 onPress={() => setShowBankModal(true)}
@@ -593,7 +867,7 @@ export default function ArtisanKycScreen() {
               ) : null}
 
               <InputField
-                label="10-Digit Account Number (NUBAN)"
+                label="10-Digit Account Number (NUBAN) *"
                 placeholder="e.g. 0123456789"
                 value={bankAccountNumber}
                 onChangeText={(val) => {
@@ -607,7 +881,7 @@ export default function ArtisanKycScreen() {
               />
 
               <InputField
-                label="Account Holder Name"
+                label="Account Holder Name *"
                 placeholder="Full name on your bank account"
                 value={bankAccountName}
                 onChangeText={(val) => {
@@ -619,17 +893,49 @@ export default function ArtisanKycScreen() {
                 leftIcon="person-outline"
               />
 
+              {/* 5. Partner Agreement & Escrow Consent */}
+              <Pressable
+                onPress={() => {
+                  setTermsAccepted((prev) => !prev);
+                  clearError("termsAccepted");
+                }}
+                style={styles.termsRow}
+              >
+                <View
+                  style={[
+                    styles.checkbox,
+                    termsAccepted ? styles.checkboxChecked : null,
+                  ]}
+                >
+                  {termsAccepted ? (
+                    <Ionicons name="checkmark" size={14} color="#FFFFFF" />
+                  ) : null}
+                </View>
+                <Text style={styles.termsText}>
+                  I confirm all submitted documents are genuine and agree to the{" "}
+                  <Text style={{ color: colors.brand.royal, fontFamily: "Poppins-SemiBold" }}>
+                    Skilled4U Partner Code of Conduct, KYC Verification &amp; 90/10 Escrow Policy
+                  </Text>
+                  .
+                </Text>
+              </Pressable>
+              {fieldErrors.termsAccepted ? (
+                <Text style={[styles.errorText, { marginBottom: 10 }]}>
+                  {fieldErrors.termsAccepted}
+                </Text>
+              ) : null}
+
               <GlossyButton
                 title={
-                  kycStatus === "rejected"
-                    ? "Re-Submit KYC Verification"
-                    : "Submit KYC for Verification"
+                  isResubmission
+                    ? "Re-Submit Application for Approval"
+                    : "Submit Application for Admin Approval"
                 }
                 variant="blue"
                 rightIcon="shield-checkmark-outline"
                 onPress={handleSubmitKyc}
-                loading={kycMutation.isPending}
-                style={{ marginTop: 6 }}
+                loading={kycMutation.isPending || Boolean(uploadingTarget)}
+                style={{ marginTop: 10 }}
               />
             </View>
           )}
@@ -659,6 +965,18 @@ export default function ArtisanKycScreen() {
           clearError("bankName");
         }}
       />
+
+      <ModalSelector
+        visible={showRelationModal}
+        onClose={() => setShowRelationModal(false)}
+        title="Guarantor Relationship"
+        searchPlaceholder="Search relationship"
+        options={GUARANTOR_RELATIONSHIPS}
+        onSelect={(val) => {
+          setGuarantorRelationship(val);
+          clearError("guarantorRelationship");
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -681,7 +999,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: 18,
-    paddingBottom: 42,
+    paddingBottom: 44,
   },
   statusCard: {
     borderRadius: 20,
@@ -711,7 +1029,7 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     fontFamily: "Poppins-Bold",
-    fontSize: 15.5,
+    fontSize: 15,
     color: colors.brand.ink,
     marginBottom: 2,
   },
@@ -721,11 +1039,20 @@ const styles = StyleSheet.create({
     color: colors.brand.slate,
     marginBottom: 12,
   },
+  flagBadge: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 10.5,
+    color: "#B45309",
+    backgroundColor: "#FEF3C7",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+    overflow: "hidden",
+  },
   fieldLabel: {
     fontFamily: "Poppins-SemiBold",
     fontSize: 13.5,
     color: colors.brand.ink,
-    marginBottom: 6,
   },
   uploadBox: {
     flexDirection: "row",
@@ -735,6 +1062,10 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: colors.brand.iceBorder,
     padding: 12,
+  },
+  uploadBoxFlagged: {
+    borderColor: "#F59E0B",
+    backgroundColor: "#FFFBEB",
   },
   previewThumb: {
     width: 64,
@@ -786,6 +1117,40 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     color: colors.brand.royal,
   },
+  termsRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    backgroundColor: "#F6FAFF",
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorder,
+    padding: 12,
+    marginTop: 6,
+    marginBottom: 6,
+    gap: 10,
+  },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorderStrong,
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 1,
+  },
+  checkboxChecked: {
+    backgroundColor: colors.brand.royal,
+    borderColor: colors.brand.royal,
+  },
+  termsText: {
+    flex: 1,
+    fontFamily: "Poppins-Regular",
+    fontSize: 12,
+    lineHeight: 18,
+    color: colors.brand.ink,
+  },
   errorText: {
     fontFamily: "Poppins-Medium",
     fontSize: 12,
@@ -799,7 +1164,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingVertical: 11,
     borderBottomWidth: 1,
-    borderBottomColor: colors.brand.iceTint,
+    borderBottomColor: "#EBF3FF",
   },
   summaryLabel: {
     fontFamily: "Poppins-Regular",
@@ -808,7 +1173,7 @@ const styles = StyleSheet.create({
   },
   summaryValue: {
     fontFamily: "Poppins-SemiBold",
-    fontSize: 13.5,
+    fontSize: 13,
     color: colors.brand.ink,
   },
 });

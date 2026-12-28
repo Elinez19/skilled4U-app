@@ -21,6 +21,7 @@ import {
   useCustomerOnboardingMutation,
 } from "@/hooks/useAuth";
 import { useMarketplace } from "@/context/MarketplaceContext";
+import { InputField } from "../../components/InputField";
 import { Button } from "../../components/Button";
 import { LocationAutocomplete } from "../../components/LocationAutocomplete";
 import { ModalSelector } from "../../components/ModalSelector";
@@ -99,6 +100,7 @@ export default function ProfileSetupScreen() {
     "installation",
   ]);
   const [experienceLevel, setExperienceLevel] = useState("");
+  const [hourlyRate, setHourlyRate] = useState("15000");
   const [portfolioPhotos, setPortfolioPhotos] = useState<string[]>([]);
   const [isSubmittingArtisan, setIsSubmittingArtisan] = useState(false);
 
@@ -115,7 +117,7 @@ export default function ProfileSetupScreen() {
     if (authUser) {
       if (!fullName && authUser.name) setFullName(authUser.name);
       if (!email && authUser.email) setEmail(authUser.email);
-      if (!phoneNumber && authUser.phone) {
+      if (!phoneNumber && authUser.phone && !/^\+?234\s*80[03]\s*000\s*0000$/.test(authUser.phone)) {
         setPhoneNumber(authUser.phone.replace(/^\+234\s*/, ""));
       }
       if (!address && (authUser.address || authUser.city)) {
@@ -195,6 +197,16 @@ export default function ProfileSetupScreen() {
   };
 
   const handleArtisanNext = async () => {
+    const cleanPhoneDigits = phoneNumber.replace(/\D/g, "");
+    if (artisanStep === 1 && cleanPhoneDigits.length < 7) {
+      Toast.show({
+        type: "error",
+        text1: "Phone Number Required",
+        text2: "Enter a valid phone number so customers and dispatch can reach you.",
+      });
+      return;
+    }
+
     if (artisanStep === 2 && !address.trim()) {
       Toast.show({
         type: "error",
@@ -220,9 +232,9 @@ export default function ProfileSetupScreen() {
         (c) => c.id === selectedCraft
       );
       const tradeTitle = selectedCraftMeta?.title || selectedCraft || "Plumber";
-      const formattedPhone = phoneNumber
-        ? `${phoneCode}${phoneNumber}`
-        : authUser?.phone || "+234 803 000 0000";
+      const formattedPhone = `${phoneCode}${cleanPhoneDigits}`;
+      const rateNum = Math.max(500, Number(hourlyRate.replace(/\D/g, "")) || 15000);
+      const radiusKm = parseInt(serviceRadius, 10) || 10;
 
       setIsSubmittingArtisan(true);
       await saveLocationLocally(finalAddress);
@@ -234,12 +246,15 @@ export default function ProfileSetupScreen() {
             name: fullName.trim() || authUser?.name || undefined,
             phone: formattedPhone,
             trade: tradeTitle,
+            hourlyRateNumeric: rateNum,
+            yearsOfExperience: experienceLevel || "3 - 5 years",
+            serviceRadiusKm: radiusKm,
             city: cityPart,
             address: finalAddress,
             latitude: coords.lat,
             longitude: coords.lon,
             skills: selectedSkills,
-            about: `Verified ${tradeTitle} specialist (${experienceLevel || "3 - 5 years"} experience) serving ${cityPart}.`,
+            about: `Skilled ${tradeTitle} specialist (${experienceLevel || "3 - 5 years"} experience) serving ${cityPart}.`,
           });
         }
 
@@ -254,6 +269,7 @@ export default function ProfileSetupScreen() {
             serviceRadius: serviceRadius || "5 km",
             skills: selectedSkills,
             experienceLevel: experienceLevel || "3 - 5 years",
+            hourlyRate: rateNum,
             portfolioPhotos,
             role: "artisan",
           })
@@ -272,9 +288,8 @@ export default function ProfileSetupScreen() {
       return;
     }
 
-    // Step 4 -> Go to Dashboard
-    // @ts-ignore
-    router.replace("/(tabs)?role=artisan");
+    // Step 4 -> Mandatory KYC Verification (Uber Driver Gate)
+    router.replace("/artisan-kyc" as any);
   };
 
   const handleArtisanBack = () => {
@@ -288,6 +303,16 @@ export default function ProfileSetupScreen() {
   };
 
   const handleCustomerSave = async () => {
+    const cleanPhoneDigits = phoneNumber.replace(/\D/g, "");
+    if (cleanPhoneDigits.length < 7) {
+      Toast.show({
+        type: "error",
+        text1: "Phone Number Required",
+        text2: "Add a valid phone number so verified artisans can coordinate arrival.",
+      });
+      return;
+    }
+
     if (!address.trim()) {
       Toast.show({
         type: "error",
@@ -300,9 +325,7 @@ export default function ProfileSetupScreen() {
     const finalAddress = address.trim();
     const cityPart =
       finalAddress.split(",").slice(-1)[0]?.trim() || "Abuja (Wuse II)";
-    const formattedPhone = phoneNumber.trim()
-      ? `${phoneCode}${phoneNumber.trim()}`
-      : authUser?.phone || "+234 803 000 0000";
+    const formattedPhone = `${phoneCode}${cleanPhoneDigits}`;
 
     await saveLocationLocally(finalAddress);
 
@@ -480,7 +503,7 @@ export default function ProfileSetupScreen() {
                   Select the category that best describes{"\n"}your primary skill.
                 </Text>
 
-                <View className="flex-row flex-wrap justify-between mb-6">
+                  <View className="flex-row flex-wrap justify-between mb-4">
                   {ARTISAN_CRAFT_CATEGORIES.map((item) => {
                     const isSelected = selectedCraft === item.id;
                     return (
@@ -513,6 +536,24 @@ export default function ProfileSetupScreen() {
                     );
                   })}
                 </View>
+
+                <InputField
+                  label={`Active Phone Number (${phoneCode}) *`}
+                  placeholder="e.g. 803 123 4567"
+                  value={phoneNumber}
+                  onChangeText={setPhoneNumber}
+                  keyboardType="phone-pad"
+                  leftIcon="call-outline"
+                />
+
+                <InputField
+                  label="Base / Hourly Service Rate (₦)"
+                  placeholder="e.g. 15000"
+                  value={hourlyRate}
+                  onChangeText={(val) => setHourlyRate(val.replace(/\D/g, ""))}
+                  keyboardType="number-pad"
+                  leftIcon="cash-outline"
+                />
 
                 <View className="mt-auto pt-2">
                   <Button title="Continue" onPress={handleArtisanNext} />
@@ -809,22 +850,23 @@ export default function ProfileSetupScreen() {
                 </View>
 
                 <Text
-                  className="text-[28px] text-[#071A38] text-center mb-3"
+                  className="text-[26px] text-[#071A38] text-center mb-3"
                   style={{ fontFamily: "Poppins-Bold" }}
                 >
-                  You&apos;re All Set!
+                  Trade Profile Saved!
                 </Text>
 
                 <Text
                   className="text-[14px] text-[#567299] text-center px-3 mb-8"
                   style={{ fontFamily: "Poppins-Regular", lineHeight: 22 }}
                 >
-                  Your artisan profile has been created{"\n"}and is ready to
-                  connect you with{"\n"}nearby clients in your area.
+                  One final step before you can go online: submit your 11-digit
+                  NIN, live selfie, government ID, emergency contact, and NUBAN
+                  payout bank for Admin approval.
                 </Text>
 
                 <GlossyButton
-                  title="Verify Identity (KYC)"
+                  title="Continue to Identity & Payout KYC"
                   variant="blue"
                   rightIcon="shield-checkmark-outline"
                   onPress={() => router.replace("/artisan-kyc" as any)}
@@ -832,10 +874,10 @@ export default function ProfileSetupScreen() {
                 />
 
                 <GlossyButton
-                  title="Go to Dashboard"
+                  title="View Verification Checklist"
                   variant="whiteBlue"
-                  rightIcon="arrow-forward"
-                  onPress={handleArtisanNext}
+                  rightIcon="time-outline"
+                  onPress={() => router.replace("/artisan-status" as any)}
                   style={{ marginBottom: 20 }}
                 />
 
@@ -964,6 +1006,16 @@ export default function ProfileSetupScreen() {
                 )}
               </View>
             </View>
+
+            {/* Phone Number Input (especially important for Google OAuth customers) */}
+            <InputField
+              label={`Phone Number (${phoneCode}) *`}
+              placeholder="e.g. 803 123 4567"
+              value={phoneNumber}
+              onChangeText={setPhoneNumber}
+              keyboardType="phone-pad"
+              leftIcon="call-outline"
+            />
 
             {/* Interactive Mapbox Location & Address Search */}
             <LocationAutocomplete

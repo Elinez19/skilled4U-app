@@ -71,6 +71,26 @@ export const artisanKycSchema = z.object({
     .string()
     .trim()
     .min(10, "Please upload a clear photo of your government ID"),
+  guarantorName: z
+    .string()
+    .trim()
+    .min(2, "Emergency contact / guarantor full name is required")
+    .max(120, "Guarantor name is too long"),
+  guarantorPhone: z
+    .string()
+    .trim()
+    .regex(/^[\d\s+\-()]{7,20}$/, "Enter a valid guarantor phone number"),
+  guarantorRelationship: z
+    .string()
+    .trim()
+    .min(2, "Select your relationship to the emergency contact")
+    .max(60),
+  termsAccepted: z
+    .boolean()
+    .refine(
+      (val) => val === true,
+      "Please accept the Skilled4U Partner Terms & 90/10 Escrow Policy"
+    ),
 });
 
 export const artisanProfileUpdateSchema = z.object({

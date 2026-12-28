@@ -14,6 +14,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import {
+  Alert,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -75,6 +76,21 @@ export default function SignInScreen() {
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "Could not sign in with Google";
+      if (/role mismatch|different role/i.test(message)) {
+        const otherRole = role === "artisan" ? "customer" : "artisan";
+        const otherLabel = otherRole === "artisan" ? "Artisan" : "Client";
+        Alert.alert(
+          "Wrong Account Role Selected",
+          `${message}\n\nWould you like to switch to the ${otherLabel} tab?`,
+          [
+            { text: "Use Another Account", style: "cancel" },
+            {
+              text: `Switch to ${otherLabel}`,
+              onPress: () => setRole(otherRole),
+            },
+          ]
+        );
+      }
       Toast.show({
         type: "error",
         text1: "Google Sign-In Failed",

@@ -69,7 +69,11 @@ export function ArtisanHomeView({
     activeBooking,
   } = useMarketplace();
 
-  const isArtisanOnline = artisanProfile ? artisanProfile.isOnline : true;
+  const isArtisanVerified = artisanProfile
+    ? artisanProfile.kycStatus === "verified"
+    : false;
+  const isArtisanOnline =
+    isArtisanVerified && artisanProfile ? artisanProfile.isOnline : false;
 
   const handleToggleOnline = async () => {
     triggerSelectionHaptic();
@@ -80,6 +84,16 @@ export function ArtisanHomeView({
         subtitle: "Sign in as an Artisan to sync live availability",
         tone: "info",
       });
+      return;
+    }
+
+    if (nextOnline && !isArtisanVerified) {
+      showIsland({
+        title: "Verification Required",
+        subtitle: "Complete Admin KYC approval before going online",
+        tone: "warning",
+      });
+      router.push("/artisan-status" as any);
       return;
     }
 
@@ -161,6 +175,16 @@ export function ArtisanHomeView({
   const unreadCount = notifications.filter((n) => n.timeGroup === "new").length;
 
   const handleApplyJob = (job: ArtisanJobRequest) => {
+    if (isAuthenticated && !isArtisanVerified) {
+      setSelectedJob(null);
+      showIsland({
+        title: "Verification Required",
+        subtitle: "Admin approval is required before applying to customer jobs",
+        tone: "warning",
+      });
+      router.push("/artisan-status" as any);
+      return;
+    }
     applyToJobLead(job.id, job.title, job.budgetNumeric, job.client.name);
     setSelectedJob(null);
     setCelebrateTick((t) => t + 1);
@@ -256,7 +280,7 @@ export function ArtisanHomeView({
           borderRadius={20}
           style={{ marginBottom: 12 }}
           contentStyle={{ padding: 14 }}
-          onPress={() => router.push("/artisan-kyc" as any)}
+          onPress={() => router.push("/artisan-status" as any)}
         >
           <View className="flex-row items-center">
             <View

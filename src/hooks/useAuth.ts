@@ -17,6 +17,7 @@ import {
   type LoginPayload,
   type RegisterPayload,
   type UpdateMePayload,
+  type UploadKycDocumentPayload,
   type VerifyOtpPayload,
 } from "@/api/auth.api";
 import { queryKeys } from "@/api/queryKeys";
@@ -30,8 +31,18 @@ export function toMobileRole(role?: string | null): MobileRole {
   return role === "artisan" ? "artisan" : "customer";
 }
 
+export function isArtisanSessionVerified(
+  session: AuthSessionResponse | null | undefined
+): boolean {
+  if (!session?.user || session.user.role !== "artisan") return false;
+  if (session.onboardingChecklist?.kycVerified === true) return true;
+  return session.artisanProfile?.kycStatus === "verified";
+}
+
 /**
- * Determines the right Expo Router destination based on real backend user state.
+ * Determines the exact Uber-style Expo Router destination based on live backend user & KYC state.
+ * Unverified artisans are strictly routed through Onboarding Wizard -> KYC -> Approval Hub
+ * and cannot bypass into the live dispatch dashboard until Admin approval.
  */
 export function resolvePostAuthRoute(
   session: AuthSessionResponse | null | undefined
@@ -40,26 +51,60 @@ export function resolvePostAuthRoute(
     return "/";
   }
 
-  const { user } = session;
+  const { user, artisanProfile, onboardingChecklist } = session;
   const mobileRole = toMobileRole(user.role);
+
+  if (user.banned || user.accountStatus === "suspended") {
+    return `/(auth)/sign-in?role=${mobileRole}`;
+  }
 
   if (!user.emailVerified) {
     return `/(auth)/verify-otp?email=${encodeURIComponent(user.email)}&role=${mobileRole}`;
   }
 
-  const needsProfileSetup =
-    mobileRole === "artisan"
-      ? user.onboardingStatus === "not_started" ||
-        (user.onboardingStatus === "in_progress" &&
-          (user.onboardingStep ?? 0) < 3)
-      : user.onboardingStatus === "not_started" ||
-        user.onboardingStatus === "in_progress";
+  if (mobileRole === "artisan") {
+    const nextRoute = onboardingChecklist?.nextRoute;
+    const kycStatus =
+      onboardingChecklist?.kycStatus || artisanProfile?.kycStatus || "not_submitted";
 
-  if (needsProfileSetup) {
-    return `/(auth)/profile-setup?role=${mobileRole}`;
+    if (nextRoute === "artisan_dashboard" || kycStatus === "verified") {
+      return "/(tabs)?role=artisan";
+    }
+
+    if (
+      nextRoute === "artisan_status" ||
+      kycStatus === "pending_review" ||
+      kycStatus === "under_review" ||
+      kycStatus === "resubmission_required" ||
+      kycStatus === "reverification_required" ||
+      kycStatus === "permanently_rejected" ||
+      kycStatus === "rejected"
+    ) {
+      return "/artisan-status";
+    }
+
+    if (nextRoute === "artisan_kyc") {
+      return "/artisan-kyc";
+    }
+
+    return "/(auth)/profile-setup?role=artisan";
   }
 
-  return `/(tabs)?role=${mobileRole}`;
+  const hasValidPhone =
+    Boolean(user.phone) &&
+    !/^\+?234\s*80[03]\s*000\s*0000$/.test(user.phone || "");
+  const needsCustomerSetup =
+    onboardingChecklist?.nextRoute === "customer_setup" ||
+    user.onboardingStatus === "not_started" ||
+    user.onboardingStatus === "in_progress" ||
+    !hasValidPhone ||
+    !user.address;
+
+  if (needsCustomerSetup) {
+    return "/(auth)/profile-setup?role=customer";
+  }
+
+  return "/(tabs)?role=customer";
 }
 
 export function useAuthSession(enabled = true) {
@@ -452,6 +497,34 @@ export function useArtisanOnboardingMutation() {
       );
       queryClient.invalidateQueries({ queryKey: queryKeys.auth.me() });
       queryClient.invalidateQueries({ queryKey: queryKeys.artisans.all });
+    },
+  });
+}
+
+export function useUploadKycDocumentMutation() {
+  return useMutation({
+    mutationFn: (payload: UploadKycDocumentPayload) =>
+      authApi.uploadKycDocument(payload),
+  });
+}
+
+export function useBackendNotifications(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.notifications.all,
+    enabled,
+    staleTime: 1000 * 30,
+    refetchInterval: 1000 * 45,
+    queryFn: () => authApi.getNotifications(),
+  });
+}
+
+export function useMarkNotificationsReadMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: { ids?: string[]; markAll?: boolean }) =>
+      authApi.markNotificationsRead(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.notifications.all });
     },
   });
 }

@@ -8,7 +8,18 @@ export type OnboardingStatus =
   | "kyc_rejected"
   | "completed";
 
-export type KycStatus = "pending" | "verified" | "rejected";
+export type KycStatus =
+  | "not_submitted"
+  | "draft"
+  | "pending_review"
+  | "under_review"
+  | "resubmission_required"
+  | "verified"
+  | "reverification_required"
+  | "permanently_rejected"
+  | "suspended"
+  | "pending"
+  | "rejected";
 
 export interface ApiUser {
   id: string;
@@ -23,6 +34,7 @@ export interface ApiUser {
   city: string | null;
   address: string | null;
   accountStatus: string;
+  banned?: boolean;
   mustChangePassword?: boolean;
   createdAt: string;
   updatedAt: string;
@@ -46,14 +58,42 @@ export interface SessionPolicy {
 }
 
 export interface OnboardingChecklist {
-  role: UserRole;
-  status: string;
-  step: number;
+  accountCreated?: boolean;
   emailVerified: boolean;
-  profileCompleted: boolean;
+  hasRealPhone?: boolean;
+  tradeProfileCompleted?: boolean;
+  locationProfileCompleted?: boolean;
+  kycSubmitted?: boolean;
+  kycDocumentsUploaded?: boolean;
+  bankDetailsCompleted?: boolean;
+  bankNameMatch?: "match" | "partial" | "mismatch" | "unknown";
+  guarantorCompleted?: boolean;
+  termsAccepted?: boolean;
+  termsVersion?: string | null;
+  requiredTermsVersion?: string;
+  kycVerified?: boolean;
   kycStatus?: KycStatus | null;
   kycRejectionReason?: string | null;
-  nextStep?: string;
+  kycRejectedFields?: string[];
+  kycSubmissionCount?: number;
+  maxKycAttempts?: number;
+  kycSubmittedAt?: string | null;
+  kycReviewedAt?: string | null;
+  canGoOnline?: boolean;
+  canAcceptBookings?: boolean;
+  canWithdrawPayouts?: boolean;
+  missingRequirements?: string[];
+  nextRoute?:
+    | "verify_email"
+    | "customer_setup"
+    | "customer_home"
+    | "artisan_wizard"
+    | "artisan_kyc"
+    | "artisan_status"
+    | "artisan_dashboard"
+    | "account_suspended";
+  currentStatus?: string;
+  currentStep?: number;
 }
 
 export interface ApiArtisan {
@@ -71,6 +111,8 @@ export interface ApiArtisan {
   about: string;
   skills: string[];
   portfolioImages: string[];
+  yearsOfExperience?: string | null;
+  serviceRadiusKm?: number;
   rating: number;
   reviewsCount: number;
   completedJobs: number;
@@ -84,14 +126,41 @@ export interface ApiArtisan {
   ninNumber: string | null;
   ninMasked?: string | null;
   kycSelfieUrl: string | null;
+  kycSelfieSource?: "camera" | "gallery" | null;
   kycIdDocumentUrl: string | null;
+  kycIdBackUrl?: string | null;
   kycIdType: string | null;
+  kycProofOfAddressUrl?: string | null;
+  tradeCertificateUrl?: string | null;
   kycRejectionReason: string | null;
+  kycRejectedFields?: string[];
+  kycSubmissionCount?: number;
+  kycSubmittedAt?: string | null;
+  kycReviewedAt?: string | null;
+  guarantorName?: string | null;
+  guarantorPhone?: string | null;
+  guarantorRelationship?: string | null;
+  termsAcceptedAt?: string | null;
+  termsVersion?: string | null;
   bankName: string | null;
   bankAccountNumber: string | null;
   bankAccountName: string | null;
+  bankVerified?: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ApiNotification {
+  id: string;
+  recipientUserId: string;
+  recipientRole: "admin" | "artisan" | "client";
+  type: string;
+  title: string;
+  body: string;
+  data: Record<string, unknown>;
+  isRead: boolean;
+  readAt: string | null;
+  createdAt: string;
 }
 
 export interface ApiCategory {
@@ -226,4 +295,5 @@ export interface AuthSessionResponse {
   } | null;
   verificationEmailSent?: boolean;
   welcomeEmailSent?: boolean;
+  adminNotified?: boolean;
 }

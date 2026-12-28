@@ -4,7 +4,11 @@ import {
   getApiBaseUrl,
   setStoredSessionToken,
 } from "@/lib/apiClient";
-import type { AuthSessionResponse, MobileRole } from "@/types/api";
+import type {
+  ApiNotification,
+  AuthSessionResponse,
+  MobileRole,
+} from "@/types/api";
 
 export interface LoginPayload {
   email: string;
@@ -54,7 +58,13 @@ export interface CustomerOnboardingPayload {
 }
 
 export interface ArtisanOnboardingPayload {
-  step?: "trade_profile" | "kyc_submission" | "complete_all";
+  step?:
+    | "personal_trade"
+    | "location"
+    | "skills_portfolio"
+    | "trade_profile"
+    | "kyc_submission"
+    | "complete_all";
   name?: string;
   phone?: string;
   city?: string;
@@ -65,6 +75,9 @@ export interface ArtisanOnboardingPayload {
   about?: string;
   skills?: string[];
   portfolioImages?: string[];
+  profileImage?: string;
+  yearsOfExperience?: string;
+  serviceRadiusKm?: number;
   latitude?: number;
   longitude?: number;
   ninNumber?: string;
@@ -72,13 +85,35 @@ export interface ArtisanOnboardingPayload {
   bankAccountNumber?: string;
   bankAccountName?: string;
   kycSelfieUrl?: string;
+  kycSelfieSource?: "camera" | "gallery";
   kycIdDocumentUrl?: string;
+  kycIdBackUrl?: string | null;
+  kycProofOfAddressUrl?: string | null;
+  tradeCertificateUrl?: string | null;
   kycIdType?:
     | "nin_slip"
     | "national_id"
     | "drivers_license"
     | "voters_card"
     | "passport";
+  guarantorName?: string;
+  guarantorPhone?: string;
+  guarantorRelationship?: string;
+  termsAccepted?: boolean;
+  termsVersion?: string;
+}
+
+export interface UploadKycDocumentPayload {
+  documentType:
+    | "selfie"
+    | "id_front"
+    | "id_back"
+    | "proof_of_address"
+    | "trade_certificate"
+    | "portfolio"
+    | "avatar";
+  dataUri: string;
+  captureSource?: "camera" | "gallery";
 }
 
 export interface UpdateMePayload {
@@ -225,6 +260,34 @@ export const authApi = {
       "/auth/onboarding/artisan",
       payload
     );
+  },
+
+  async uploadKycDocument(
+    payload: UploadKycDocumentPayload
+  ): Promise<{ id: string; url: string; mimeType: string; sizeBytes: number }> {
+    return apiClient.post("/uploads/kyc", payload);
+  },
+
+  async getNotifications(): Promise<{
+    notifications: ApiNotification[];
+    unreadCount: number;
+  }> {
+    return apiClient.get("/notifications?limit=40");
+  },
+
+  async markNotificationsRead(payload: {
+    ids?: string[];
+    markAll?: boolean;
+  }): Promise<{ updated: boolean }> {
+    return apiClient.patch("/notifications", payload);
+  },
+
+  async registerPushToken(payload: {
+    token: string;
+    platform: "ios" | "android" | "web" | "unknown";
+    deviceId?: string;
+  }): Promise<{ id: string; token: string }> {
+    return apiClient.post("/notifications/push-token", payload);
   },
 
   async logout(): Promise<void> {
