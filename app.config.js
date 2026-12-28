@@ -1,3 +1,11 @@
+import fs from "node:fs";
+import path from "node:path";
+
+const localGoogleServicesPath = path.resolve(process.cwd(), "google-services.json");
+const googleServicesFile =
+  process.env.GOOGLE_SERVICES_JSON ||
+  (fs.existsSync(localGoogleServicesPath) ? "./google-services.json" : undefined);
+
 export default {
   expo: {
     name: "Skilled4U",
@@ -16,6 +24,7 @@ export default {
     },
     android: {
       package: "com.elinez.skilled4uapp",
+      ...(googleServicesFile ? { googleServicesFile } : {}),
       adaptiveIcon: {
         backgroundColor: "#EDF5FF",
         foregroundImage: "./assets/images/icon.png",
