@@ -198,7 +198,7 @@ export default function ArtisanApprovalHubScreen() {
               iconColor: colors.brand.royal,
               badgeLabel: "APPLICATION INCOMPLETE",
               title: "Finish Your Partner Application",
-              body: "Complete your trade details and KYC verification so our admin team can approve your account for live dispatch and 90% escrow payouts.",
+              body: "Complete your trade details and KYC verification so our admin team can approve your account for live dispatch and 90% direct payouts.",
             };
 
   const steps = [
@@ -233,7 +233,7 @@ export default function ArtisanApprovalHubScreen() {
       ),
       hint: artisan?.bankName
         ? `${artisan.bankName} · ${artisan.bankAccountNumber || ""}`
-        : "Required for 90% escrow payouts",
+        : "Required for 90% direct payouts",
     },
     {
       label: "Skilled4U Admin Approval",
@@ -469,7 +469,7 @@ export default function ArtisanApprovalHubScreen() {
                 },
                 {
                   icon: "wallet-outline" as const,
-                  text: "90% escrow earnings & direct NUBAN bank withdrawals",
+                  text: "90% job earnings & direct NUBAN bank withdrawals",
                 },
               ].map((item) => (
                 <View key={item.text} className="flex-row items-center">

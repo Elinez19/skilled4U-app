@@ -47,6 +47,10 @@ interface FloatingGlassTabBarProps {
   };
   navigateToTab?: (routeKey: string) => void;
   onCenterPress?: () => void;
+  centerIcon?: keyof typeof Ionicons.glyphMap;
+  centerLabel?: string;
+  centerIndicatorActive?: boolean;
+  unreadChatCount?: number;
 }
 
 const VISIBLE_TAB_ORDER = ["index", "jobs", "support", "account"] as const;
@@ -72,13 +76,17 @@ const TAB_META: Record<
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 // Sculpted Curved Glossy Blue-White Wave Bottom Tab Bar modeled directly on Reference Image 1 & 2,
-// featuring 2 flanking tabs on each side and an elevated center glossy blue Instant Dispatch orb.
+// featuring 2 flanking tabs on each side and an elevated center glossy blue action orb.
 export function FloatingGlassTabBar({
   state,
   navigation,
   emitter,
   navigateToTab,
   onCenterPress,
+  centerIcon = "scan-outline",
+  centerLabel = "Instant Pro Dispatch",
+  centerIndicatorActive = false,
+  unreadChatCount = 0,
 }: FloatingGlassTabBarProps) {
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
@@ -156,11 +164,20 @@ export function FloatingGlassTabBar({
         onPress={handlePress}
         style={styles.tabBtn}
       >
-        <Ionicons
-          name={isFocused ? meta.active : meta.idle}
-          size={21}
-          color={isFocused ? colors.brand.royal : colors.brand.muted}
-        />
+        <View style={styles.tabIconWrap}>
+          <Ionicons
+            name={isFocused ? meta.active : meta.idle}
+            size={21}
+            color={isFocused ? colors.brand.royal : colors.brand.muted}
+          />
+          {route.name === "support" && unreadChatCount > 0 ? (
+            <View style={styles.tabBadge}>
+              <Text style={styles.tabBadgeText}>
+                {unreadChatCount > 99 ? "99+" : unreadChatCount}
+              </Text>
+            </View>
+          ) : null}
+        </View>
         <Text
           style={[
             styles.tabLabel,
@@ -170,6 +187,8 @@ export function FloatingGlassTabBar({
             },
           ]}
           numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.85}
         >
           {meta.label}
         </Text>
@@ -206,12 +225,12 @@ export function FloatingGlassTabBar({
         />
       </Svg>
 
-      {/* Center Elevated Glossy Blue Instant Dispatch Orb */}
+      {/* Center Elevated Glossy Blue Action Orb */}
       <View pointerEvents="box-none" style={styles.centerOrbAnchor}>
         <View style={styles.orbOuterHalo}>
           <AnimatedPressable
             accessibilityRole="button"
-            accessibilityLabel="Instant Pro Dispatch"
+            accessibilityLabel={centerLabel}
             onPressIn={() => {
               if (!reducedMotion) {
                 orbScale.set(
@@ -239,8 +258,13 @@ export function FloatingGlassTabBar({
               style={StyleSheet.absoluteFill}
             />
             <View pointerEvents="none" style={styles.orbSpecular} />
-            <Ionicons name="scan-outline" size={24} color="#FFFFFF" />
+            <Ionicons name={centerIcon} size={24} color="#FFFFFF" />
           </AnimatedPressable>
+          {centerIndicatorActive ? (
+            <View pointerEvents="none" style={styles.orbLiveBadge}>
+              <View style={styles.orbLiveDot} />
+            </View>
+          ) : null}
         </View>
       </View>
 
@@ -307,12 +331,31 @@ const styles = StyleSheet.create({
     borderRadius: 99,
     backgroundColor: "rgba(255, 255, 255, 0.28)",
   },
+  orbLiveBadge: {
+    position: "absolute",
+    top: 4,
+    right: 4,
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorder,
+  },
+  orbLiveDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: colors.brand.skyLight,
+  },
   tabsRow: {
     flex: 1,
     flexDirection: "row",
-    alignItems: "flex-end",
-    paddingHorizontal: 10,
-    paddingTop: 22,
+    alignItems: "center",
+    paddingHorizontal: 8,
+    paddingTop: 18,
   },
   sideGroup: {
     flex: 1,
@@ -321,16 +364,44 @@ const styles = StyleSheet.create({
     justifyContent: "space-around",
   },
   centerSpacer: {
-    width: 82,
+    width: 78,
   },
   tabBtn: {
     flex: 1,
+    minWidth: 0,
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 6,
+    paddingVertical: 4,
+    paddingHorizontal: 2,
+  },
+  tabIconWrap: {
+    position: "relative",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  tabBadge: {
+    position: "absolute",
+    top: -5,
+    right: -11,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    paddingHorizontal: 4,
+    backgroundColor: colors.brand.royal,
+    borderWidth: 1.5,
+    borderColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  tabBadgeText: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 9,
+    color: "#FFFFFF",
+    includeFontPadding: false,
   },
   tabLabel: {
     fontSize: 10.5,
     marginTop: 2,
+    includeFontPadding: false,
   },
 });

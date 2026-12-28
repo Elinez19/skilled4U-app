@@ -23,6 +23,7 @@ export * from "./customer/CancelBookingModal";
 export * from "./customer/ServiceRatingModal";
 
 // Artisan Modals
+export * from "./artisan/ArtisanPendingApprovalModal";
 export * from "./artisan/AvailableJobsModal";
 export * from "./artisan/JobLeadDetailsModal";
 export * from "./artisan/CustomQuoteModal";

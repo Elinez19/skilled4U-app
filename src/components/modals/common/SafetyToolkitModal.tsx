@@ -94,7 +94,7 @@ export function SafetyToolkitModal({
           <View style={{ flex: 1 }}>
             <Text style={styles.rowTitle}>Inspect Verified ID Badge</Text>
             <Text style={styles.rowSub}>
-              Background-checked & escrow insured
+              Background-checked & payment insured
             </Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.brand.muted} />

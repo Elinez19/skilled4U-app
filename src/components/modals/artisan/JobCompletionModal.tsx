@@ -43,7 +43,7 @@ export function JobCompletionModal({
     Toast.show({
       type: "success",
       text1: "Job Completed!",
-      text2: "Escrow payment has been released to your Artisan Wallet.",
+      text2: "Payment has been released to your Artisan Wallet.",
     });
     setPin("");
     onSuccessCompletion();

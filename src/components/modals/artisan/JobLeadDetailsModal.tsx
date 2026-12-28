@@ -34,7 +34,7 @@ export function JobLeadDetailsModal({
       maxHeight="90%"
       footer={
         <View style={styles.footerRow}>
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
             <GlossyButton
               title="Custom Quote"
               variant="whiteBlue"
@@ -42,7 +42,7 @@ export function JobLeadDetailsModal({
               onPress={() => onRequestCustomQuote(job)}
             />
           </View>
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
             <GlossyButton
               title={isApplied ? "Applied ✓" : "Accept Job"}
               variant="blue"

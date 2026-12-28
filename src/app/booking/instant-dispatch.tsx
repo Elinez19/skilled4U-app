@@ -84,8 +84,15 @@ export default function InstantDispatchScreen() {
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
   const { showIsland } = useDynamicIsland();
-  const { artisans, coords, savedAddress, createBookingAsync } = useMarketplace();
+  const { role, artisans, coords, savedAddress, createBookingAsync } =
+    useMarketplace();
   const { startBooking, setConfirmedBooking } = useBookingFlow();
+
+  useEffect(() => {
+    if (role === "artisan") {
+      router.replace("/job-radar" as any);
+    }
+  }, [role, router]);
 
   const [mapCoords, setMapCoords] = useState(coords);
   const [selectedServiceId, setSelectedServiceId] = useState("plumbing");
@@ -205,6 +212,10 @@ export default function InstantDispatchScreen() {
 
   const bottomSafePad = Math.max(insets.bottom + 14, 24);
   const mapHeight = Math.round(screenHeight * 0.34);
+
+  if (role === "artisan") {
+    return null;
+  }
 
   return (
     <View style={styles.root}>
@@ -409,7 +420,7 @@ export default function InstantDispatchScreen() {
                 Scanning verified {activeService.label.toLowerCase()} pros...
               </Text>
               <Text style={styles.matchingSub}>
-                Checking live GPS distance and escrow availability near{" "}
+                Checking live GPS distance and artisan availability near{" "}
                 {dispatchAddress.split(",")[0]}
               </Text>
             </View>
@@ -473,7 +484,7 @@ export default function InstantDispatchScreen() {
                     color={colors.brand.royal}
                   />
                   <Text style={styles.matchedSummaryText}>
-                    Protected by Skilled4U Escrow + 4-digit Handshake PIN
+                    Protected by Safe Pay + 4-digit Handshake PIN
                   </Text>
                 </View>
               </View>

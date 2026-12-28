@@ -6,6 +6,7 @@ import {
 import {
   CelebrationBurst,
   GlossyBackdrop,
+  GlossyButton,
   GlossySplitDropdown,
 } from "@/components/motion";
 import { images } from "@/constants/images";
@@ -20,7 +21,7 @@ import { playMotionSound } from "@/motion/sounds";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient as ExpoLinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Dimensions,
   Image,
@@ -49,6 +50,8 @@ export default function JobDetailScreen() {
   const {
     role,
     setRole,
+    isAuthenticated,
+    isArtisanVerified,
     artisans,
     bookings,
     appliedJobIds,
@@ -57,6 +60,7 @@ export default function JobDetailScreen() {
     cancelBooking,
     savedAddress,
     triggerLiveAlert,
+    openPendingApprovalModal,
   } = useMarketplace();
 
   const linkedBooking = useMemo(
@@ -136,6 +140,15 @@ export default function JobDetailScreen() {
   const saved = isJobSaved(job.id);
   const isApplied = appliedJobIds.includes(job.id);
   const isArtisan = role === "artisan";
+  const isApprovalLocked = isAuthenticated && isArtisan && !isArtisanVerified;
+
+  useEffect(() => {
+    if (isApprovalLocked) {
+      openPendingApprovalModal(
+        "You cannot view or apply for jobs until an admin approves your artisan application."
+      );
+    }
+  }, [isApprovalLocked, openPendingApprovalModal]);
 
   const platformFee = Math.round(job.budgetNumeric * 0.05);
   const artisanNetPayout = job.budgetNumeric - platformFee;
@@ -153,7 +166,7 @@ export default function JobDetailScreen() {
   const specTiles = [
     { icon: "location-outline" as const, label: job.distance },
     { icon: "time-outline" as const, label: "2–3 Hours" },
-    { icon: "shield-checkmark-outline" as const, label: "Escrow Safe" },
+    { icon: "shield-checkmark-outline" as const, label: "Safe Pay" },
     { icon: "construct-outline" as const, label: "Tools Req." },
     { icon: "flash-outline" as const, label: "Same Day" },
     { icon: "ribbon-outline" as const, label: "ID Verified" },
@@ -162,7 +175,7 @@ export default function JobDetailScreen() {
   const scopeChecklist = [
     ...job.requirements,
     "Full post-work pressure / safety inspection",
-    "4-digit Handshake PIN verification for escrow release",
+    "4-digit Handshake PIN verification for payment release",
   ];
 
   const bottomWaveHeight = 94 + Math.max(insets.bottom, 10);
@@ -176,6 +189,12 @@ export default function JobDetailScreen() {
   `;
 
   const handleArtisanAccept = () => {
+    if (isApprovalLocked) {
+      openPendingApprovalModal(
+        "You cannot apply for jobs until an admin approves your artisan application."
+      );
+      return;
+    }
     applyToJobLead(job.id, job.title, job.budgetNumeric, job.client.name);
     setCelebrateTick((t) => t + 1);
     showIsland({
@@ -185,6 +204,78 @@ export default function JobDetailScreen() {
       tone: "reward",
     });
   };
+
+  if (isApprovalLocked) {
+    return (
+      <View style={styles.root}>
+        <GlossyBackdrop variant="app" />
+        <View
+          style={{
+            flex: 1,
+            justifyContent: "center",
+            paddingHorizontal: 22,
+          }}
+        >
+          <View style={[styles.whiteCard, { alignItems: "center", padding: 22 }]}>
+            <View
+              style={{
+                width: 60,
+                height: 60,
+                borderRadius: 30,
+                backgroundColor: colors.brand.iceTint,
+                alignItems: "center",
+                justifyContent: "center",
+                marginBottom: 14,
+              }}
+            >
+              <Ionicons
+                name="lock-closed"
+                size={28}
+                color={colors.brand.royal}
+              />
+            </View>
+            <Text
+              style={{
+                fontFamily: "Poppins-Bold",
+                fontSize: 18,
+                color: colors.brand.ink,
+                textAlign: "center",
+              }}
+            >
+              Pending Admin Approval
+            </Text>
+            <Text
+              style={{
+                fontFamily: "Poppins-Regular",
+                fontSize: 13,
+                lineHeight: 20,
+                color: colors.brand.slate,
+                textAlign: "center",
+                marginTop: 6,
+                marginBottom: 18,
+              }}
+            >
+              You cannot browse job details or apply for jobs until an admin
+              approves your artisan application.
+            </Text>
+            <GlossyButton
+              title="View Approval Notice"
+              variant="blue"
+              size="md"
+              onPress={() => openPendingApprovalModal()}
+              style={{ marginBottom: 10 }}
+            />
+            <GlossyButton
+              title="Back to Dashboard"
+              variant="whiteBlue"
+              size="sm"
+              onPress={() => router.replace("/(tabs)?role=artisan" as any)}
+            />
+          </View>
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.root}>
@@ -223,7 +314,7 @@ export default function JobDetailScreen() {
                   playMotionSound("tap");
                   router.back();
                 }}
-                style={styles.headerCircleBtn}
+                style={[styles.headerCircleBtn, { marginRight: 8 }]}
               >
                 <Ionicons name="chevron-back" size={20} color={colors.brand.ink} />
               </Pressable>
@@ -342,7 +433,19 @@ export default function JobDetailScreen() {
                         label: `Message ${job.client.name}`,
                         subtitle: "Open direct chat thread",
                         icon: "chatbubble-ellipses-outline",
-                        onPress: () => router.push("/(tabs)/support"),
+                        onPress: () =>
+                          router.push({
+                            pathname: "/(tabs)/support",
+                            params: {
+                              tab: "messages",
+                              ...(linkedBooking?.isLiveApi
+                                ? { chatBookingId: linkedBooking.id }
+                                : {
+                                    artisanId: matchedArtisan.id,
+                                    artisanName: job.client.name,
+                                  }),
+                            },
+                          } as any),
                       },
                     ]
                   : [
@@ -385,7 +488,7 @@ export default function JobDetailScreen() {
                             id: `al-${Date.now()}`,
                             eyebrow: "LIVE ARRIVAL ALERT",
                             title: `${matchedArtisan.name} Has Arrived!`,
-                            message: `Your ${matchedArtisan.trade.toLowerCase()} is outside ${savedAddress}. Share your Handshake PIN to start escrow-protected work.`,
+                            message: `Your ${matchedArtisan.trade.toLowerCase()} is outside ${savedAddress}. Share your Handshake PIN to start protected work.`,
                             badgeText: job.title,
                             securityPin: linkedBooking?.securityPin || "4921",
                             avatar: matchedArtisan.avatarSource,
@@ -410,7 +513,7 @@ export default function JobDetailScreen() {
               </Text>
               <Text style={styles.hoursMuted} numberOfLines={1}>
                 {" "}
-                • {job.postedAgo} • Escrow Safe
+                • {job.postedAgo} • Safe Pay
               </Text>
             </View>
 
@@ -555,7 +658,7 @@ export default function JobDetailScreen() {
               7. TRANSPARENT COST / ESCROW / NET PAYOUT BREAKDOWN
              ============================================================ */}
           <Text style={[styles.sectionHeading, { marginBottom: 10 }]}>
-            {isArtisan ? "Artisan Payout Breakdown" : "Escrow & Cost Breakdown"}
+            {isArtisan ? "Artisan Payout Breakdown" : "Price & Protection Breakdown"}
           </Text>
           <View style={styles.whiteCard}>
             {isArtisan ? (
@@ -565,7 +668,7 @@ export default function JobDetailScreen() {
                   <Text style={styles.costVal}>{job.budget}</Text>
                 </View>
                 <View style={styles.costRow}>
-                  <Text style={styles.costMuted}>Platform Escrow Fee (5%)</Text>
+                  <Text style={styles.costMuted}>Platform Service Fee (5%)</Text>
                   <Text style={styles.costVal}>
                     -₦{platformFee.toLocaleString()}
                   </Text>
@@ -589,12 +692,12 @@ export default function JobDetailScreen() {
                   <Text style={styles.costVal}>₦1,500</Text>
                 </View>
                 <View style={styles.costRow}>
-                  <Text style={styles.costMuted}>Escrow Protection Fee</Text>
+                  <Text style={styles.costMuted}>Payment Protection Fee</Text>
                   <Text style={styles.costVal}>₦500</Text>
                 </View>
                 <View style={styles.costDivider} />
                 <View style={styles.costRow}>
-                  <Text style={styles.costTotalLabel}>Total Escrow Protected</Text>
+                  <Text style={styles.costTotalLabel}>Total Protected</Text>
                   <Text style={styles.costTotalVal}>
                     ₦{customerTotal.toLocaleString()}
                   </Text>
@@ -616,7 +719,15 @@ export default function JobDetailScreen() {
               if (!isArtisan) {
                 router.push(`/artisan/${matchedArtisan.id}` as any);
               } else {
-                router.push("/(tabs)/support");
+                router.push({
+                  pathname: "/(tabs)/support",
+                  params: {
+                    tab: "messages",
+                    ...(linkedBooking?.isLiveApi
+                      ? { chatBookingId: linkedBooking.id }
+                      : {}),
+                  },
+                } as any);
               }
             }}
             style={styles.counterpartyCard}
@@ -671,7 +782,7 @@ export default function JobDetailScreen() {
               </View>
               <View className="flex-1">
                 <Text style={styles.safetyTitle}>
-                  Escrow & Handshake PIN Protection
+                  Safe Pay & Handshake PIN Protection
                 </Text>
                 <Text style={styles.safetySub}>
                   Funds release only after 4-digit PIN verification
@@ -684,6 +795,42 @@ export default function JobDetailScreen() {
               </Text>
             </View>
           </Pressable>
+
+          {/* Customer Review CTA for Completed Bookings */}
+          {!isArtisan && linkedBooking?.status === "Completed" ? (
+            <Pressable
+              onPress={() => {
+                triggerLightHaptic();
+                router.push(
+                  `/booking/rate?bookingId=${encodeURIComponent(linkedBooking.id)}` as any
+                );
+              }}
+              style={[styles.safetyStrip, { marginTop: 12 }]}
+            >
+              <View className="flex-row items-center flex-1 mr-2">
+                <View style={styles.safetyIconBox}>
+                  <Ionicons name="star" size={19} color={colors.brand.royal} />
+                </View>
+                <View className="flex-1">
+                  <Text style={styles.safetyTitle}>
+                    {linkedBooking.hasReview
+                      ? `You rated this job ${(linkedBooking.reviewRating ?? 5).toFixed(1)}★`
+                      : "Rate & Review Your Pro"}
+                  </Text>
+                  <Text style={styles.safetySub}>
+                    {linkedBooking.hasReview
+                      ? "Tap to view or update your review & photos"
+                      : "Share stars, photos & feedback to help neighbors"}
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.pinPill}>
+                <Text style={styles.pinPillText}>
+                  {linkedBooking.hasReview ? "Edit" : "Rate"}
+                </Text>
+              </View>
+            </Pressable>
+          ) : null}
         </View>
       </ScrollView>
 
@@ -713,11 +860,11 @@ export default function JobDetailScreen() {
             { paddingBottom: Math.max(insets.bottom, 12) },
           ]}
         >
-          <View>
+          <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={styles.bottomPriceEyebrow}>
               {isArtisan ? "Net Payout" : "Total Estimate"}
             </Text>
-            <Text style={styles.bottomPriceValue}>
+            <Text style={styles.bottomPriceValue} numberOfLines={1}>
               ₦{(isArtisan ? artisanNetPayout : customerTotal).toLocaleString()}
             </Text>
           </View>
@@ -769,7 +916,16 @@ export default function JobDetailScreen() {
                       label: "Message Client",
                       subtitle: job.client.name,
                       icon: "chatbubble-ellipses-outline",
-                      onPress: () => router.push("/(tabs)/support"),
+                      onPress: () =>
+                        router.push({
+                          pathname: "/(tabs)/support",
+                          params: {
+                            tab: "messages",
+                            ...(linkedBooking?.isLiveApi
+                              ? { chatBookingId: linkedBooking.id }
+                              : {}),
+                          },
+                        } as any),
                     },
                     {
                       id: "bookings",
@@ -807,7 +963,7 @@ export default function JobDetailScreen() {
                       ? [
                           {
                             id: "dispute",
-                            label: "Open Escrow Dispute",
+                            label: "Report Payment Issue",
                             subtitle: "Escalate to Trust & Safety",
                             icon: "shield-outline" as const,
                             onPress: () =>
@@ -893,7 +1049,7 @@ export default function JobDetailScreen() {
           setCelebrateTick((t) => t + 1);
           showIsland({
             title: "Job Completed!",
-            subtitle: "Escrow released to Wallet",
+            subtitle: "Payment released to Wallet",
             badgeText: `+₦${artisanNetPayout.toLocaleString()}`,
             tone: "reward",
           });
@@ -906,7 +1062,17 @@ export default function JobDetailScreen() {
             tone: "info",
           })
         }
-        onChatClient={() => router.push("/(tabs)/support")}
+        onChatClient={() =>
+          router.push({
+            pathname: "/(tabs)/support",
+            params: {
+              tab: "messages",
+              ...(linkedBooking?.isLiveApi
+                ? { chatBookingId: linkedBooking.id }
+                : {}),
+            },
+          } as any)
+        }
       />
 
       <SafetyToolkitModal
@@ -964,7 +1130,6 @@ const styles = StyleSheet.create({
     borderColor: colors.brand.iceBorder,
     alignItems: "center",
     justifyContent: "center",
-    marginRight: 8,
     ...shadows.card,
   },
   headerTitle: {
@@ -1282,10 +1447,11 @@ const styles = StyleSheet.create({
   bottomWaveContent: {
     flex: 1,
     flexDirection: "row",
-    alignItems: "flex-end",
+    alignItems: "center",
     justifyContent: "space-between",
+    gap: 12,
     paddingHorizontal: 20,
-    paddingTop: 22,
+    paddingTop: 18,
   },
   bottomPriceEyebrow: {
     fontFamily: "Poppins-Regular",

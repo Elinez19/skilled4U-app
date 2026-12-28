@@ -72,6 +72,7 @@ export default function LiveBookingTrackingScreen() {
     bookings,
     activeBooking,
     updateBookingStatus,
+    updateBookingStatusAsync,
     triggerLiveAlert,
   } = useMarketplace();
 
@@ -90,6 +91,7 @@ export default function LiveBookingTrackingScreen() {
   const [coords, setCoords] = useState({ lat: 9.0765, lon: 7.4765 });
   const [stageIdx, setStageIdx] = useState(1);
   const [showSafety, setShowSafety] = useState(false);
+  const [isCompleting, setIsCompleting] = useState(false);
   const [celebrateTick, setCelebrateTick] = useState(0);
 
   const currentStage = STAGES[stageIdx];
@@ -109,7 +111,7 @@ export default function LiveBookingTrackingScreen() {
         id: `arrived-${Date.now()}`,
         eyebrow: "ARTISAN ARRIVED",
         title: `${artisan.name} is outside`,
-        message: `Share your verified Handshake PIN to begin ${liveBooking.service} under Skilled4U Escrow.`,
+        message: `Share your verified Handshake PIN to begin ${liveBooking.service} with Safe Pay protection.`,
         badgeText: "AT GATE",
         securityPin: liveBooking.securityPin,
         avatar: artisan.avatarSource,
@@ -280,7 +282,18 @@ export default function LiveBookingTrackingScreen() {
             <Pressable
               onPress={() => {
                 playMotionSound("tap");
-                router.push("/(tabs)/support");
+                router.push({
+                  pathname: "/(tabs)/support",
+                  params: {
+                    tab: "messages",
+                    ...(liveBooking?.isLiveApi
+                      ? { chatBookingId: liveBooking.id }
+                      : {
+                          artisanId: artisan.id,
+                          artisanName: artisan.name,
+                        }),
+                  },
+                } as any);
               }}
               style={styles.commCircle}
             >
@@ -295,7 +308,7 @@ export default function LiveBookingTrackingScreen() {
 
         {/* Bottom Actions */}
         <View className="flex-row gap-2.5 mt-4">
-          <View style={{ flex: 0.45 }}>
+          <View style={{ flex: 0.42, minWidth: 0 }}>
             <GlossyButton
               title="Safety"
               variant="whiteBlue"
@@ -304,29 +317,45 @@ export default function LiveBookingTrackingScreen() {
               onPress={() => setShowSafety(true)}
             />
           </View>
-          <View style={{ flex: 0.55 }}>
+          <View style={{ flex: 0.58, minWidth: 0 }}>
             <GlossyButton
               title={stageIdx < 3 ? "Next Stage" : "Complete & Rate"}
               variant="blue"
               size="md"
+              loading={isCompleting}
               rightIcon="chevron-forward"
-              onPress={() => {
+              onPress={async () => {
                 if (stageIdx < 3) {
                   handleStageSelect(stageIdx + 1);
                   playMotionSound("confirm");
-                } else {
-                  if (liveBooking) {
-                    updateBookingStatus(liveBooking.id, "Completed");
+                  return;
+                }
+                if (isCompleting) return;
+                setIsCompleting(true);
+                try {
+                  if (liveBooking && liveBooking.status !== "Completed") {
+                    await updateBookingStatusAsync(liveBooking.id, "Completed");
                   }
                   setCelebrateTick((t) => t + 1);
                   showIsland({
                     title: "Job Completed!",
-                    subtitle: "Rate your pro & release escrow",
+                    subtitle: "Rate your pro & release payment",
                     tone: "reward",
                   });
                   router.replace(
                     `/booking/rate?bookingId=${encodeURIComponent(liveBooking?.id || "")}` as any
                   );
+                } catch (err) {
+                  showIsland({
+                    title: "Could Not Complete",
+                    subtitle:
+                      err instanceof Error
+                        ? err.message
+                        : "Please try marking the job completed again.",
+                    tone: "warning",
+                  });
+                } finally {
+                  setIsCompleting(false);
                 }
               }}
             />

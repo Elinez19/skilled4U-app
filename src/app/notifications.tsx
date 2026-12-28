@@ -45,18 +45,22 @@ export default function NotificationsCenterScreen() {
       <GlossyBackdrop variant="app" />
 
       <View style={styles.header}>
-        <Pressable
-          onPress={() => {
-            triggerLightHaptic();
-            playMotionSound("tap");
-            router.back();
-          }}
-          style={styles.backBtn}
-        >
-          <Ionicons name="chevron-back" size={20} color={colors.brand.ink} />
-        </Pressable>
+        <View className="flex-row items-center flex-1 mr-2">
+          <Pressable
+            onPress={() => {
+              triggerLightHaptic();
+              playMotionSound("tap");
+              router.back();
+            }}
+            style={styles.backBtn}
+          >
+            <Ionicons name="chevron-back" size={20} color={colors.brand.ink} />
+          </Pressable>
 
-        <Text style={styles.title}>Activity</Text>
+          <Text style={[styles.title, { marginLeft: 12 }]} numberOfLines={1}>
+            Activity
+          </Text>
+        </View>
 
         <View className="flex-row items-center gap-2">
           <Pressable
@@ -171,7 +175,7 @@ export default function NotificationsCenterScreen() {
             />
             <Text style={styles.emptyTitle}>No alerts in {filter}</Text>
             <Text style={styles.emptySub}>
-              New bookings, escrow releases, and arrival alerts will appear here.
+              New bookings, payment releases, and arrival alerts will appear here.
             </Text>
           </GlossyCard>
         ) : (
@@ -262,12 +266,14 @@ const styles = StyleSheet.create({
     color: colors.brand.ink,
   },
   markReadPill: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
+    height: 40,
+    paddingHorizontal: 13,
+    borderRadius: 20,
     backgroundColor: colors.brand.iceTint,
     borderWidth: 1,
     borderColor: colors.brand.iceBorder,
+    alignItems: "center",
+    justifyContent: "center",
   },
   markReadText: {
     fontFamily: "Poppins-SemiBold",

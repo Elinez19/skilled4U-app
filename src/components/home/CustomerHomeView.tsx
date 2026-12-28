@@ -60,7 +60,7 @@ const INSTANT_SERVICE_PACKAGES = [
     priceRange: "₦12,000 – ₦20,000 / job",
     proCount: "+12",
     icon: "water" as const,
-    tags: ["Same Day", "Escrow Safe", "Insured"],
+    tags: ["Same Day", "Safe Pay", "Insured"],
   },
   {
     id: "job-2",
@@ -907,7 +907,7 @@ export function CustomerHomeView({
               <Text style={styles.latestBudget}>{req.budget} • Fixed Estimate</Text>
 
               <View className="flex-row flex-wrap gap-2 mt-3">
-                {["Same Day", "On-Site", "Escrow Safe"].map((tag) => (
+                {["Same Day", "On-Site", "Safe Pay"].map((tag) => (
                   <View key={tag} style={styles.latestTag}>
                     <Text style={styles.latestTagText}>{tag}</Text>
                   </View>

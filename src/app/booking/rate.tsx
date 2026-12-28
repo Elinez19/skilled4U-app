@@ -1,7 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
+import * as ImagePicker from "expo-image-picker";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -26,6 +28,11 @@ import {
 import { images } from "../../constants/images";
 import { colors, shadows } from "../../constants/theme";
 import { useMarketplace } from "../../context/MarketplaceContext";
+import {
+  useBookingReview,
+  useUploadReviewPhotoMutation,
+} from "../../hooks/useReviews";
+import { resolveMediaUrl } from "../../lib/apiClient";
 import { useDynamicIsland } from "../../motion/DynamicIslandContext";
 import {
   triggerLightHaptic,
@@ -33,6 +40,9 @@ import {
   triggerSuccessHaptic,
 } from "../../motion/haptics";
 import { playMotionSound } from "../../motion/sounds";
+import type { WouldHireAgainOption } from "../../types/api";
+
+const MAX_REVIEW_PHOTOS = 4;
 
 const COMPLIMENT_CHECKS = [
   { id: "Punctual", label: "Arrived on time", sub: "Matched estimated arrival window" },
@@ -63,6 +73,12 @@ const HIRE_AGAIN_OPTIONS = [
     subtitle: "Good experience with minor room to improve",
     icon: "help-circle-outline" as const,
   },
+  {
+    id: "no",
+    label: "No, would prefer another pro",
+    subtitle: "Helps us keep quality standards high",
+    icon: "close-circle-outline" as const,
+  },
 ];
 
 export default function RateServiceScreen() {
@@ -76,6 +92,7 @@ export default function RateServiceScreen() {
     payments,
     releaseBookingEscrow,
     submitBookingReview,
+    updateBookingReview,
   } = useMarketplace();
 
   const targetBooking = useMemo(
@@ -86,21 +103,59 @@ export default function RateServiceScreen() {
     [bookings, params.bookingId]
   );
 
+  const existingReviewQuery = useBookingReview(
+    targetBooking?.id,
+    isAuthenticated && Boolean(targetBooking?.isLiveApi)
+  );
+  const existingReview = existingReviewQuery.data ?? null;
+  const isEditing = Boolean(existingReview);
+
+  const uploadPhotoMutation = useUploadReviewPhotoMutation();
+  const hydratedReviewIdRef = useRef<string | null>(null);
+
   const [rating, setRating] = useState(5);
   const [selectedTags, setSelectedTags] = useState<string[]>([
     "Punctual",
     "Neat Work",
   ]);
-  const [hireAgain, setHireAgain] = useState("definitely");
+  const [hireAgain, setHireAgain] = useState<WouldHireAgainOption>("definitely");
   const [selectedTip, setSelectedTip] = useState(1000);
   const [customTip, setCustomTip] = useState("");
   const [comment, setComment] = useState("");
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [showPublicly, setShowPublicly] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [celebrateTick, setCelebrateTick] = useState(0);
 
-  const artisanName = targetBooking?.artisanName ?? "Emeka Okafor";
-  const artisanTrade = targetBooking?.service ?? "Plumbing Repair";
+  // Hydrate form when editing an already-submitted review
+  useEffect(() => {
+    if (!existingReview || hydratedReviewIdRef.current === existingReview.id) {
+      return;
+    }
+    hydratedReviewIdRef.current = existingReview.id;
+    setRating(existingReview.rating);
+    setSelectedTags(Array.isArray(existingReview.tags) ? existingReview.tags : []);
+    if (existingReview.wouldHireAgain) {
+      setHireAgain(existingReview.wouldHireAgain);
+    }
+    setComment(existingReview.comment || "");
+    setPhotos(Array.isArray(existingReview.images) ? existingReview.images : []);
+    setShowPublicly(existingReview.isPublic !== false);
+    const savedTip = existingReview.tipAmount ?? 0;
+    if (TIP_OPTIONS.includes(savedTip)) {
+      setSelectedTip(savedTip);
+      setCustomTip("");
+    } else {
+      setSelectedTip(0);
+      setCustomTip(savedTip > 0 ? String(savedTip) : "");
+    }
+  }, [existingReview]);
+
+  const artisanName =
+    existingReview?.artisanName ?? targetBooking?.artisanName ?? "Emeka Okafor";
+  const artisanTrade =
+    existingReview?.serviceTitle ?? targetBooking?.service ?? "Plumbing Repair";
   const artisanAvatar = targetBooking?.avatar ?? images.artisanEmeka;
   const resolvedTip = customTip.trim()
     ? parseInt(customTip.replace(/[^0-9]/g, ""), 10) || 0
@@ -112,31 +167,143 @@ export default function RateServiceScreen() {
     );
   };
 
+  const handlePickPhoto = async (source: "camera" | "library") => {
+    if (photos.length >= MAX_REVIEW_PHOTOS) {
+      Toast.show({
+        type: "info",
+        text1: "Photo Limit Reached",
+        text2: `You can attach up to ${MAX_REVIEW_PHOTOS} photos per review.`,
+      });
+      return;
+    }
+
+    try {
+      if (source === "camera") {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) {
+          Toast.show({
+            type: "error",
+            text1: "Camera Permission Needed",
+            text2: "Allow camera access or pick a photo from your gallery.",
+          });
+          return;
+        }
+      }
+
+      const pickerOptions: ImagePicker.ImagePickerOptions = {
+        mediaTypes: ["images"],
+        allowsEditing: true,
+        aspect: [4, 3],
+        quality: 0.45,
+        base64: true,
+      };
+
+      const result =
+        source === "camera"
+          ? await ImagePicker.launchCameraAsync(pickerOptions)
+          : await ImagePicker.launchImageLibraryAsync(pickerOptions);
+
+      if (result.canceled || !result.assets?.[0]) return;
+      const asset = result.assets[0];
+      if (!asset.base64) {
+        Toast.show({
+          type: "error",
+          text1: "Photo Read Failed",
+          text2: "Please choose a different image.",
+        });
+        return;
+      }
+
+      const mime = asset.mimeType || "image/jpeg";
+      const dataUri = `data:${mime};base64,${asset.base64}`;
+      const captureSource = source === "camera" ? "camera" : "gallery";
+
+      if (isAuthenticated) {
+        setIsUploadingPhoto(true);
+        try {
+          const uploaded = await uploadPhotoMutation.mutateAsync({
+            dataUri,
+            captureSource,
+          });
+          setPhotos((prev) =>
+            [...prev, uploaded.url].slice(0, MAX_REVIEW_PHOTOS)
+          );
+        } catch {
+          // Fallback: review endpoint also externalizes inline data URIs safely
+          setPhotos((prev) => [...prev, dataUri].slice(0, MAX_REVIEW_PHOTOS));
+        } finally {
+          setIsUploadingPhoto(false);
+        }
+      } else {
+        setPhotos((prev) => [...prev, dataUri].slice(0, MAX_REVIEW_PHOTOS));
+      }
+
+      triggerSelectionHaptic();
+      playMotionSound("pop");
+    } catch {
+      setIsUploadingPhoto(false);
+      Toast.show({
+        type: "error",
+        text1: "Could Not Add Photo",
+        text2: "Please try selecting the photo again.",
+      });
+    }
+  };
+
+  const handleRemovePhoto = (index: number) => {
+    triggerLightHaptic();
+    setPhotos((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
   const handleSubmit = async () => {
-    if (isSubmitting) return;
+    if (isSubmitting || isUploadingPhoto) return;
+
+    const trimmedComment = comment.trim();
+    if (trimmedComment.length < 3 && selectedTags.length === 0) {
+      Toast.show({
+        type: "error",
+        text1: "Add a quick note or tag",
+        text2: "Please select what went well or write a short comment.",
+      });
+      return;
+    }
+
     setIsSubmitting(true);
     try {
-      if (isAuthenticated && targetBooking?.isLiveApi) {
-        const heldPayment = payments.find(
-          (p) =>
-            p.bookingId === targetBooking.id &&
-            p.escrowStatus === "held" &&
-            p.status === "escrowed"
-        );
-        if (heldPayment) {
-          await releaseBookingEscrow(heldPayment.id);
+      if (isEditing && existingReview) {
+        await updateBookingReview(existingReview.id, {
+          rating,
+          comment: trimmedComment,
+          tags: selectedTags,
+          images: photos,
+          wouldHireAgain: hireAgain,
+          isPublic: showPublicly,
+        });
+      } else {
+        if (isAuthenticated && targetBooking?.isLiveApi) {
+          const heldPayment = payments.find(
+            (p) =>
+              p.bookingId === targetBooking.id &&
+              p.escrowStatus === "held" &&
+              p.status === "escrowed"
+          );
+          if (heldPayment) {
+            await releaseBookingEscrow(heldPayment.id);
+          }
         }
 
-        const tagPrefix =
-          selectedTags.length > 0 ? `[${selectedTags.join(", ")}] ` : "";
-        const finalComment =
-          `${tagPrefix}${comment.trim()}`.trim() || "Great service!";
-
-        await submitBookingReview({
-          bookingId: targetBooking.id,
-          rating,
-          comment: finalComment,
-        });
+        if (targetBooking) {
+          await submitBookingReview({
+            bookingId: targetBooking.id,
+            rating,
+            comment: trimmedComment,
+            tags: selectedTags,
+            images: photos,
+            wouldHireAgain: hireAgain,
+            isPublic: showPublicly,
+            tipAmount: resolvedTip,
+          });
+        }
       }
 
       triggerSuccessHaptic();
@@ -144,14 +311,15 @@ export default function RateServiceScreen() {
       setCelebrateTick((t) => t + 1);
       Toast.show({
         type: "success",
-        text1: "Review Submitted!",
-        text2:
-          resolvedTip > 0
-            ? `Thank you! ₦${resolvedTip.toLocaleString()} tip & escrow released.`
+        text1: isEditing ? "Review Updated!" : "Review Submitted!",
+        text2: isEditing
+          ? "Your changes have been saved."
+          : resolvedTip > 0
+            ? `Thank you! ₦${resolvedTip.toLocaleString()} tip & payment released.`
             : "Thank you for rating your Skilled4U pro.",
       });
       showIsland({
-        title: "Review Submitted!",
+        title: isEditing ? "Review Updated!" : "Review Submitted!",
         subtitle: `Rated ${artisanName} ${rating}★`,
         tone: "reward",
       });
@@ -200,8 +368,12 @@ export default function RateServiceScreen() {
             <Ionicons name="close" size={20} color={colors.brand.ink} />
           </Pressable>
           <View style={styles.headerCenter}>
-            <Text style={styles.headerEyebrow}>SERVICE COMPLETED</Text>
-            <Text style={styles.headerTitle}>Rate & Release Escrow</Text>
+            <Text style={styles.headerEyebrow}>
+              {isEditing ? "UPDATE FEEDBACK" : "SERVICE COMPLETED"}
+            </Text>
+            <Text style={styles.headerTitle}>
+              {isEditing ? "Edit Your Review" : "Rate & Release Payment"}
+            </Text>
           </View>
           <View style={{ width: 42 }} />
         </View>
@@ -212,6 +384,15 @@ export default function RateServiceScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
+          {existingReviewQuery.isLoading ? (
+            <View style={styles.loadingBanner}>
+              <ActivityIndicator size="small" color={colors.brand.royal} />
+              <Text style={styles.loadingBannerText}>
+                Checking existing review...
+              </Text>
+            </View>
+          ) : null}
+
           {/* Artisan Hero + 5-Star Rating Card */}
           <Animated.View entering={FadeInDown.duration(280)}>
             <GlossyCard
@@ -267,14 +448,16 @@ export default function RateServiceScreen() {
                       ? "Great Service"
                       : rating === 3
                         ? "Good, Met Expectations"
-                        : "Needs Improvement"}
+                        : rating === 2
+                          ? "Below Expectations"
+                          : "Needs Serious Improvement"}
                 </Text>
               </View>
             </GlossyCard>
           </Animated.View>
 
           {/* What Went Well Checkboxes */}
-          <Animated.View entering={FadeInDown.delay(70).duration(280)}>
+          <Animated.View entering={FadeInDown.delay(60).duration(280)}>
             <Text style={styles.sectionLabel}>What went well?</Text>
             <View style={styles.checkStack}>
               {COMPLIMENT_CHECKS.map((item) => (
@@ -289,21 +472,21 @@ export default function RateServiceScreen() {
             </View>
           </Animated.View>
 
-          {/* Hire Again Dropdown + Written Feedback */}
+          {/* Hire Again Dropdown + Written Feedback + Photos */}
           <Animated.View
-            entering={FadeInDown.delay(120).duration(280)}
+            entering={FadeInDown.delay(110).duration(280)}
             style={{ marginTop: 18 }}
           >
             <GlossySelectDropdown
               label="Would you hire this artisan again?"
               selectedId={hireAgain}
-              onSelect={setHireAgain}
+              onSelect={(id) => setHireAgain(id as WouldHireAgainOption)}
               options={HIRE_AGAIN_OPTIONS}
             />
 
             <GlossyInput
               label="Write a Review"
-              optionalTag="(Optional)"
+              optionalTag="(Optional if tags selected)"
               value={comment}
               onChangeText={setComment}
               placeholder="Share details about workmanship, punctuality, and communication..."
@@ -311,46 +494,133 @@ export default function RateServiceScreen() {
               numberOfLines={3}
             />
 
-            {/* Tip Selector */}
-            <Text style={styles.sectionLabel}>
-              Add a Tip for {artisanName.split(" ")[0]}?
-            </Text>
-            <View style={styles.tipRow}>
-              {TIP_OPTIONS.map((tip) => {
-                const active = !customTip.trim() && selectedTip === tip;
-                return (
-                  <Pressable
-                    key={tip}
-                    onPress={() => {
-                      triggerSelectionHaptic();
-                      playMotionSound("tick");
-                      setCustomTip("");
-                      setSelectedTip(tip);
-                    }}
-                    style={[styles.tipPill, active && styles.tipPillActive]}
-                  >
-                    <Text
-                      style={[
-                        styles.tipText,
-                        active && { color: "#FFFFFF" },
-                      ]}
-                    >
-                      {tip === 0 ? "No tip" : `₦${tip}`}
-                    </Text>
-                  </Pressable>
-                );
-              })}
+            {/* Customer Photos Picker (Up to 4 Photos) */}
+            <View className="flex-row items-center justify-between mb-2">
+              <Text style={styles.sectionLabel}>Add Photos of the Work</Text>
+              <Text style={styles.photoCountLabel}>
+                {photos.length}/{MAX_REVIEW_PHOTOS}
+              </Text>
             </View>
 
-            <GlossyInput
-              label="Or Custom Tip Amount (₦)"
-              optionalTag="(Optional)"
-              leftIcon="gift-outline"
-              keyboardType="numeric"
-              value={customTip}
-              onChangeText={(t) => setCustomTip(t.replace(/[^0-9]/g, ""))}
-              placeholder="Enter custom tip e.g. 1500"
-            />
+            <View style={styles.photoSectionCard}>
+              <View className="flex-row gap-2.5 mb-3">
+                <Pressable
+                  disabled={isUploadingPhoto || photos.length >= MAX_REVIEW_PHOTOS}
+                  onPress={() => handlePickPhoto("camera")}
+                  style={[
+                    styles.photoActionBtn,
+                    photos.length >= MAX_REVIEW_PHOTOS && styles.photoActionDisabled,
+                  ]}
+                >
+                  <Ionicons
+                    name="camera-outline"
+                    size={17}
+                    color={colors.brand.royal}
+                  />
+                  <Text style={styles.photoActionText}>Take Photo</Text>
+                </Pressable>
+
+                <Pressable
+                  disabled={isUploadingPhoto || photos.length >= MAX_REVIEW_PHOTOS}
+                  onPress={() => handlePickPhoto("library")}
+                  style={[
+                    styles.photoActionBtn,
+                    photos.length >= MAX_REVIEW_PHOTOS && styles.photoActionDisabled,
+                  ]}
+                >
+                  <Ionicons
+                    name="images-outline"
+                    size={17}
+                    color={colors.brand.royal}
+                  />
+                  <Text style={styles.photoActionText}>From Gallery</Text>
+                </Pressable>
+              </View>
+
+              {isUploadingPhoto ? (
+                <View className="flex-row items-center justify-center py-2 mb-2">
+                  <ActivityIndicator size="small" color={colors.brand.royal} />
+                  <Text style={styles.uploadingText}>Uploading photo...</Text>
+                </View>
+              ) : null}
+
+              {photos.length > 0 ? (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.photoStrip}
+                >
+                  {photos.map((photoRef, idx) => {
+                    const resolvedUri = resolveMediaUrl(photoRef) || photoRef;
+                    return (
+                      <View key={`${photoRef.slice(-24)}-${idx}`} style={styles.photoThumbWrap}>
+                        <Image
+                          source={{ uri: resolvedUri }}
+                          style={styles.photoThumbImg}
+                          resizeMode="cover"
+                        />
+                        <Pressable
+                          onPress={() => handleRemovePhoto(idx)}
+                          style={styles.photoRemoveBtn}
+                        >
+                          <Ionicons name="close" size={12} color="#FFFFFF" />
+                        </Pressable>
+                      </View>
+                    );
+                  })}
+                </ScrollView>
+              ) : (
+                <Text style={styles.photoHintText}>
+                  Show off the finished repair or installation so neighbors can
+                  see the artisan&apos;s quality.
+                </Text>
+              )}
+            </View>
+
+            {/* Tip Selector (only for initial review submission) */}
+            {!isEditing ? (
+              <>
+                <Text style={styles.sectionLabel}>
+                  Add a Tip for {artisanName.split(" ")[0]}?
+                </Text>
+                <View style={styles.tipRow}>
+                  {TIP_OPTIONS.map((tip) => {
+                    const active = !customTip.trim() && selectedTip === tip;
+                    return (
+                      <Pressable
+                        key={tip}
+                        onPress={() => {
+                          triggerSelectionHaptic();
+                          playMotionSound("tick");
+                          setCustomTip("");
+                          setSelectedTip(tip);
+                        }}
+                        style={[styles.tipPill, active && styles.tipPillActive]}
+                      >
+                        <Text
+                          style={[
+                            styles.tipText,
+                            active && { color: "#FFFFFF" },
+                          ]}
+                        >
+                          {tip === 0 ? "No tip" : `₦${tip}`}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <GlossyInput
+                  label="Or Custom Tip Amount (₦)"
+                  optionalTag="(Optional)"
+                  leftIcon="gift-outline"
+                  keyboardType="numeric"
+                  value={customTip}
+                  onChangeText={(t) => setCustomTip(t.replace(/[^0-9]/g, ""))}
+                  placeholder="Enter custom tip e.g. 1500"
+                />
+              </>
+            ) : null}
 
             <GlossyCheckbox
               label="Display my review publicly on artisan profile"
@@ -364,13 +634,19 @@ export default function RateServiceScreen() {
         {/* Pinned Safe-Area Glossy Bottom Dock */}
         <View style={[styles.bottomDock, { paddingBottom: bottomSafePad }]}>
           <GlossyButton
-            title="Submit Review & Release Escrow"
+            title={
+              isEditing
+                ? "Save Updated Review"
+                : "Submit Review & Release Payment"
+            }
             rightBadge={
-              resolvedTip > 0 ? `+₦${resolvedTip.toLocaleString()} tip` : undefined
+              !isEditing && resolvedTip > 0
+                ? `+₦${resolvedTip.toLocaleString()} tip`
+                : undefined
             }
             variant="blue"
             size="lg"
-            loading={isSubmitting}
+            loading={isSubmitting || isUploadingPhoto}
             rightIcon="checkmark-circle-outline"
             onPress={handleSubmit}
           />
@@ -421,6 +697,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 4,
     paddingBottom: 28,
+  },
+  loadingBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    marginBottom: 12,
+  },
+  loadingBannerText: {
+    fontFamily: "Poppins-Medium",
+    fontSize: 12,
+    color: colors.brand.slate,
   },
   heroCard: {
     alignItems: "center",
@@ -491,6 +779,80 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: colors.brand.ink,
     marginBottom: 10,
+  },
+  photoCountLabel: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 12,
+    color: colors.brand.royal,
+  },
+  photoSectionCard: {
+    backgroundColor: "rgba(255,255,255,0.96)",
+    borderRadius: 22,
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorder,
+    padding: 14,
+    marginBottom: 18,
+    ...shadows.card,
+  },
+  photoActionBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 7,
+    paddingVertical: 11,
+    borderRadius: 15,
+    backgroundColor: colors.brand.iceTint,
+    borderWidth: 1,
+    borderColor: colors.brand.iceBorderStrong,
+  },
+  photoActionDisabled: {
+    opacity: 0.45,
+  },
+  photoActionText: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 12.5,
+    color: colors.brand.royal,
+  },
+  uploadingText: {
+    fontFamily: "Poppins-Medium",
+    fontSize: 12,
+    color: colors.brand.royal,
+    marginLeft: 8,
+  },
+  photoStrip: {
+    gap: 10,
+    paddingVertical: 2,
+  },
+  photoThumbWrap: {
+    width: 82,
+    height: 82,
+    borderRadius: 16,
+    overflow: "hidden",
+    position: "relative",
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorder,
+  },
+  photoThumbImg: {
+    width: "100%",
+    height: "100%",
+  },
+  photoRemoveBtn: {
+    position: "absolute",
+    top: 4,
+    right: 4,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: "rgba(7, 26, 56, 0.78)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  photoHintText: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 12,
+    lineHeight: 18,
+    color: colors.brand.slate,
   },
   checkStack: {
     gap: 9,

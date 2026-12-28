@@ -89,7 +89,7 @@ export const artisanKycSchema = z.object({
     .boolean()
     .refine(
       (val) => val === true,
-      "Please accept the Skilled4U Partner Terms & 90/10 Escrow Policy"
+      "Please accept the Skilled4U Partner Terms & 90/10 Payout Policy"
     ),
 });
 

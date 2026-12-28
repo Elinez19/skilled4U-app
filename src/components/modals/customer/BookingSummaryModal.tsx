@@ -101,9 +101,19 @@ export function BookingSummaryModal({
       visible={visible}
       onClose={onClose}
       title="Booking Summary"
-      subtitle="Review schedule, payment & escrow protection"
+      subtitle="Review schedule & protected payment"
       scrollable
       maxHeight="90%"
+      footer={
+        <GlossyButton
+          title="Confirm & Dispatch Artisan"
+          variant="blue"
+          size="md"
+          loading={isSubmitting}
+          rightIcon="arrow-forward"
+          onPress={handleConfirm}
+        />
+      }
     >
       {/* Artisan Summary Banner */}
       <View style={styles.artisanBanner}>
@@ -131,20 +141,20 @@ export function BookingSummaryModal({
         options={[
           {
             id: "card",
-            label: "Bachs.io Escrow (Card)",
-            subtitle: "Instant card checkout with escrow protection",
+            label: "Debit / Credit Card",
+            subtitle: "Instant protected card checkout",
             icon: "card-outline",
           },
           {
             id: "bank_transfer",
-            label: "Bachs.io Escrow (Bank Transfer)",
+            label: "Bank Transfer",
             subtitle: "Pay via instant Nigerian bank transfer",
             icon: "business-outline",
           },
           {
             id: "wallet",
-            label: "Skilled4U Wallet (Escrow)",
-            subtitle: `Escrow balance: ₦${customerBalance.toLocaleString()}`,
+            label: "Skilled4U Wallet",
+            subtitle: `Available balance: ₦${customerBalance.toLocaleString()}`,
             icon: "wallet-outline",
           },
         ]}
@@ -177,7 +187,7 @@ export function BookingSummaryModal({
           {
             id: "NONE",
             label: "No Promo Code",
-            subtitle: "Standard escrow pricing",
+            subtitle: "Standard service pricing",
             icon: "remove-circle-outline",
           },
         ]}
@@ -194,7 +204,7 @@ export function BookingSummaryModal({
           <Text style={styles.rowVal}>₦{diagnosticFee.toLocaleString()}</Text>
         </View>
         <View style={styles.rowBetween}>
-          <Text style={styles.rowMuted}>Escrow Protection Fee</Text>
+          <Text style={styles.rowMuted}>Payment Protection Fee</Text>
           <Text style={styles.rowVal}>₦{platformFee.toLocaleString()}</Text>
         </View>
         {promoDiscount > 0 ? (
@@ -215,7 +225,7 @@ export function BookingSummaryModal({
               size={16}
               color={colors.brand.royal}
             />
-            <Text style={styles.totalLabel}>Total Escrow</Text>
+            <Text style={styles.totalLabel}>Total Due</Text>
           </View>
           <Text style={styles.totalValue}>₦{totalAmount.toLocaleString()}</Text>
         </View>
@@ -229,7 +239,7 @@ export function BookingSummaryModal({
             borderWidth: 1,
             borderRadius: 14,
             padding: 12,
-            marginBottom: 12,
+            marginBottom: 4,
           }}
         >
           <Text
@@ -243,15 +253,6 @@ export function BookingSummaryModal({
           </Text>
         </View>
       ) : null}
-
-      <GlossyButton
-        title="Confirm & Dispatch Artisan"
-        variant="blue"
-        size="md"
-        loading={isSubmitting}
-        rightIcon="arrow-forward"
-        onPress={handleConfirm}
-      />
     </BaseBottomSheet>
   );
 }

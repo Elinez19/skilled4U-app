@@ -69,7 +69,7 @@ export function LiveTrackingModal({
       footer={
         <View style={styles.footerRow}>
           {onRequestCancel ? (
-            <View style={{ flex: 0.44 }}>
+            <View style={{ flex: 0.42, minWidth: 0 }}>
               <GlossyButton
                 title="Cancel"
                 variant="whiteBlue"
@@ -78,7 +78,7 @@ export function LiveTrackingModal({
               />
             </View>
           ) : null}
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
             <GlossyButton
               title="Message Artisan"
               variant="blue"

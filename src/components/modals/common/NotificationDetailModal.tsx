@@ -122,7 +122,7 @@ export function NotificationDetailModal({
             },
             {
               id: "wallet",
-              label: "Open Wallet & Escrow",
+              label: "Open Wallet & Payments",
               subtitle: "Inspect transactions",
               icon: "wallet-outline",
               onPress: () => {

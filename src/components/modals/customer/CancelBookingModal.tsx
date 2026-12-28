@@ -24,7 +24,7 @@ const CANCEL_REASONS = [
   {
     id: "Found alternative",
     label: "Issue already resolved",
-    subtitle: "Full escrow refund to wallet",
+    subtitle: "Full payment refund to wallet",
     icon: "checkmark-done-outline" as const,
   },
   {
@@ -88,7 +88,7 @@ export function CancelBookingModal({
           />
         </View>
         <Text style={styles.noticeText}>
-          Cancelling before work starts refunds 100% of your escrow hold directly
+          Cancelling before work starts refunds 100% of your payment directly
           to your Skilled4U Wallet.
         </Text>
       </View>
@@ -111,7 +111,7 @@ export function CancelBookingModal({
       />
 
       <GlossyCheckbox
-        label="Refund escrow instantly to my Skilled4U Wallet"
+        label="Refund payment instantly to my Skilled4U Wallet"
         subtitle="Available immediately for your next booking"
         checked={refundToWallet}
         onToggle={setRefundToWallet}

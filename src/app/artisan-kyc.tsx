@@ -358,7 +358,7 @@ export default function ArtisanKycScreen() {
         subtitle: "We'll alert you the moment you're approved",
         tone: "success",
       });
-      router.replace("/artisan-status" as any);
+      router.replace("/(tabs)?role=artisan" as any);
     } catch (err) {
       const msg =
         err instanceof Error
@@ -400,7 +400,7 @@ export default function ArtisanKycScreen() {
           iconColor: "#059669",
           icon: "shield-checkmark" as const,
           title: "Identity Verified",
-          body: `Your NIN (${artisan?.ninMasked || "verified"}) and payout account are approved. You are eligible for live dispatch and escrow payouts.`,
+          body: `Your NIN (${artisan?.ninMasked || "verified"}) and payout account are approved. You are eligible for live dispatch and protected payouts.`,
         }
       : isResubmission
         ? {
@@ -619,7 +619,7 @@ export default function ArtisanKycScreen() {
                           ? `Selfie Attached (${selfieSource}) ✓`
                           : "Capture Live Selfie"}
                     </Text>
-                    <View className="flex-row gap-2 mt-2">
+                    <View className="flex-row flex-wrap gap-2 mt-2">
                       <Pressable
                         onPress={() => pickAndUploadDocument("selfie", "camera")}
                         style={styles.uploadChipBlue}
@@ -686,7 +686,7 @@ export default function ArtisanKycScreen() {
                           ? "ID Document Attached ✓"
                           : "Upload Government ID"}
                     </Text>
-                    <View className="flex-row gap-2 mt-2">
+                    <View className="flex-row flex-wrap gap-2 mt-2">
                       <Pressable
                         onPress={() =>
                           pickAndUploadDocument("id_front", "camera")
@@ -756,7 +756,7 @@ export default function ArtisanKycScreen() {
                           ? "Certificate Attached ✓"
                           : "Upload Trade / Guild Certificate"}
                     </Text>
-                    <View className="flex-row gap-2 mt-2">
+                    <View className="flex-row flex-wrap gap-2 mt-2">
                       <Pressable
                         onPress={() =>
                           pickAndUploadDocument("trade_certificate", "camera")
@@ -843,7 +843,7 @@ export default function ArtisanKycScreen() {
               {/* 4. Payout Bank Account */}
               <View className="flex-row items-center justify-between mt-2">
                 <Text style={styles.sectionTitle}>
-                  4. Escrow Payout Bank Account
+                  4. Payout Bank Account
                 </Text>
                 {isFieldFlagged("bank_account") ? (
                   <Text style={styles.flagBadge}>Needs Fix</Text>
@@ -914,7 +914,7 @@ export default function ArtisanKycScreen() {
                 <Text style={styles.termsText}>
                   I confirm all submitted documents are genuine and agree to the{" "}
                   <Text style={{ color: colors.brand.royal, fontFamily: "Poppins-SemiBold" }}>
-                    Skilled4U Partner Code of Conduct, KYC Verification &amp; 90/10 Escrow Policy
+                    Skilled4U Partner Code of Conduct, KYC Verification &amp; 90/10 Payout Policy
                   </Text>
                   .
                 </Text>

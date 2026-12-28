@@ -178,7 +178,7 @@ export function ScheduleBookingModal({
       />
 
       <GlossyButton
-        title="Review Booking & Escrow"
+        title="Review & Pay"
         variant="blue"
         size="md"
         rightIcon="chevron-forward"

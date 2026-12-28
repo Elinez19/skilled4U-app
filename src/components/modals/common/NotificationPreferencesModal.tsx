@@ -35,8 +35,8 @@ const TOGGLE_ROWS: {
   },
   {
     key: "payments",
-    title: "Wallet & Escrow",
-    subtitle: "Escrow holds, payouts & withdrawals",
+    title: "Wallet & Payments",
+    subtitle: "Protected payments, payouts & withdrawals",
     icon: "wallet-outline",
   },
   {
@@ -114,7 +114,7 @@ export function NotificationPreferencesModal({
           {
             id: "Urgent Only",
             label: "Urgent & Arrival Only",
-            subtitle: "Only GPS arrivals & escrow events",
+            subtitle: "Only GPS arrivals & payment events",
             icon: "shield-checkmark-outline",
           },
         ]}

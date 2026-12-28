@@ -111,7 +111,8 @@ export interface UploadKycDocumentPayload {
     | "proof_of_address"
     | "trade_certificate"
     | "portfolio"
-    | "avatar";
+    | "avatar"
+    | "review_photo";
   dataUri: string;
   captureSource?: "camera" | "gallery";
 }

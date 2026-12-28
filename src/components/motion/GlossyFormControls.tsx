@@ -242,18 +242,30 @@ export function GlossySegmentedControl<T extends string>({
               {opt.icon ? (
                 <Ionicons
                   name={opt.icon}
-                  size={16}
+                  size={15}
                   color={active ? "#FFFFFF" : colors.brand.royal}
-                  style={{ marginRight: 6 }}
+                  style={{ marginRight: 5, flexShrink: 0 }}
                 />
               ) : null}
-              <View>
+              <View
+                style={[
+                  styles.segmentTextWrap,
+                  !opt.icon && { alignItems: "center" },
+                ]}
+              >
                 <Text
                   style={[
                     styles.segmentLabel,
-                    { color: active ? "#FFFFFF" : colors.brand.ink },
+                    {
+                      color: active ? "#FFFFFF" : colors.brand.ink,
+                      textAlign: opt.icon ? "left" : "center",
+                    },
                   ]}
                   numberOfLines={1}
+                  ellipsizeMode="tail"
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.8}
+                  maxFontSizeMultiplier={1.15}
                 >
                   {opt.label}
                 </Text>
@@ -265,9 +277,14 @@ export function GlossySegmentedControl<T extends string>({
                         color: active
                           ? "rgba(255,255,255,0.85)"
                           : colors.brand.slate,
+                        textAlign: opt.icon ? "left" : "center",
                       },
                     ]}
                     numberOfLines={1}
+                    ellipsizeMode="tail"
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.8}
+                    maxFontSizeMultiplier={1.15}
                   >
                     {opt.subtitle}
                   </Text>
@@ -413,10 +430,11 @@ const styles = StyleSheet.create({
   },
   segmentItem: {
     flex: 1,
+    minWidth: 0,
     borderRadius: 18,
     borderCurve: "continuous",
-    paddingVertical: 11,
-    paddingHorizontal: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
@@ -425,16 +443,25 @@ const styles = StyleSheet.create({
     ...shadows.blueGlow,
   },
   segmentInner: {
+    maxWidth: "100%",
+    minWidth: 0,
+    flexShrink: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
   },
+  segmentTextWrap: {
+    flexShrink: 1,
+    minWidth: 0,
+  },
   segmentLabel: {
     fontFamily: "Poppins-SemiBold",
-    fontSize: 13,
+    fontSize: 12.5,
+    includeFontPadding: false,
   },
   segmentSub: {
     fontFamily: "Poppins-Regular",
     fontSize: 10.5,
+    includeFontPadding: false,
   },
 });

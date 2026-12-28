@@ -99,8 +99,10 @@ export function GlossyButton({
     onPress?.();
   };
 
-  const height = size === "sm" ? 44 : size === "md" ? 52 : 58;
-  const fontSize = size === "sm" ? 13 : size === "md" ? 14.5 : 15.5;
+  const minHeight = size === "sm" ? 44 : size === "md" ? 50 : 56;
+  const horizontalPad = size === "sm" ? 12 : size === "md" ? 14 : 18;
+  const fontSize = size === "sm" ? 12.5 : size === "md" ? 14 : 15;
+  const lineHeight = Math.round(fontSize * 1.32);
 
   // Map every variant strictly into our 2-color Blue or White language (plus ghost text)
   const isGhost = variant === "ghost";
@@ -137,7 +139,8 @@ export function GlossyButton({
       style={[
         styles.base,
         {
-          height,
+          minHeight,
+          paddingHorizontal: horizontalPad,
           opacity: isDisabled && !isGhost ? 0.52 : 1,
           backgroundColor: isGhost ? "transparent" : isBlue ? colors.brand.royal : "#FFFFFF",
           borderWidth: isGhost ? 0 : 1,
@@ -209,9 +212,9 @@ export function GlossyButton({
           {leftIcon ? (
             <Ionicons
               name={leftIcon}
-              size={fontSize + 2.5}
+              size={fontSize + 2}
               color={labelColor}
-              style={{ marginRight: 8 }}
+              style={styles.leftIcon}
             />
           ) : null}
 
@@ -220,11 +223,16 @@ export function GlossyButton({
               styles.label,
               {
                 fontSize,
+                lineHeight,
                 color: labelColor,
                 fontFamily: isGhost ? "Poppins-Medium" : "Poppins-SemiBold",
               },
             ]}
             numberOfLines={1}
+            ellipsizeMode="tail"
+            adjustsFontSizeToFit
+            minimumFontScale={0.76}
+            maxFontSizeMultiplier={1.15}
           >
             {title}
           </Text>
@@ -246,6 +254,7 @@ export function GlossyButton({
                   { color: isBlue ? "#FFFFFF" : colors.brand.royal },
                 ]}
                 numberOfLines={1}
+                maxFontSizeMultiplier={1.1}
               >
                 {rightBadge}
               </Text>
@@ -255,9 +264,9 @@ export function GlossyButton({
           {rightIcon ? (
             <Ionicons
               name={rightIcon}
-              size={fontSize + 2.5}
+              size={fontSize + 2}
               color={labelColor}
-              style={{ marginLeft: 7 }}
+              style={styles.rightIcon}
             />
           ) : null}
         </View>
@@ -269,12 +278,14 @@ export function GlossyButton({
 const styles = StyleSheet.create({
   base: {
     width: "100%",
+    maxWidth: "100%",
+    minWidth: 0,
     borderRadius: 999,
     borderCurve: "continuous",
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
-    paddingHorizontal: 22,
+    paddingVertical: 8,
   },
   specularWrap: {
     position: "absolute",
@@ -286,29 +297,46 @@ const styles = StyleSheet.create({
   innerTopRim: {
     position: "absolute",
     top: 1,
-    left: 22,
-    right: 22,
+    left: 20,
+    right: 20,
     height: 1,
     borderRadius: 1,
   },
   innerRow: {
+    width: "100%",
+    maxWidth: "100%",
+    minWidth: 0,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    flexShrink: 1,
+  },
+  leftIcon: {
+    marginRight: 6,
+    flexShrink: 0,
+  },
+  rightIcon: {
+    marginLeft: 6,
+    flexShrink: 0,
   },
   label: {
+    flexShrink: 1,
+    minWidth: 0,
     textAlign: "center",
-    letterSpacing: 0.15,
+    letterSpacing: 0.1,
+    includeFontPadding: false,
   },
   rightBadge: {
-    marginLeft: 8,
-    paddingHorizontal: 9,
-    paddingVertical: 2.5,
+    flexShrink: 0,
+    marginLeft: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
     borderRadius: 999,
   },
   rightBadgeText: {
     fontFamily: "Poppins-SemiBold",
-    fontSize: 12,
+    fontSize: 11.5,
     fontVariant: ["tabular-nums"],
+    includeFontPadding: false,
   },
 });

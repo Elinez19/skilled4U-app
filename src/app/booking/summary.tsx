@@ -75,7 +75,7 @@ export default function BookingSummaryScreen() {
   const handleConfirmBooking = async () => {
     if (slideStatus === "loading") return;
     if (!draft.escrowAgreed) {
-      setSubmitError("Please confirm the Escrow Protection checkbox first.");
+      setSubmitError("Please confirm the Payment Protection checkbox first.");
       setSlideStatus("idle");
       return;
     }
@@ -156,7 +156,7 @@ export default function BookingSummaryScreen() {
         <View style={{ paddingTop: Math.max(insets.top + 4, 16) }}>
           <BookingStepHeader
             step={2}
-            title="Review & Escrow"
+            title="Review & Pay"
             subtitle="Verify details before dispatching"
             onBack={() => router.back()}
           />
@@ -257,19 +257,19 @@ export default function BookingSummaryScreen() {
               options={[
                 {
                   id: "card",
-                  label: "Bachs.io Escrow (Card)",
-                  subtitle: "Instant card checkout with escrow protection",
+                  label: "Debit / Credit Card",
+                  subtitle: "Instant protected card checkout",
                   icon: "card-outline",
                 },
                 {
                   id: "bank_transfer",
-                  label: "Bachs.io Escrow (Bank Transfer)",
+                  label: "Bank Transfer",
                   subtitle: "Pay via instant Nigerian bank transfer",
                   icon: "business-outline",
                 },
                 {
                   id: "wallet",
-                  label: "Skilled4U Wallet (Escrow)",
+                  label: "Skilled4U Wallet",
                   subtitle: `Available balance: ₦${customerBalance.toLocaleString()}`,
                   icon: "wallet-outline",
                 },
@@ -285,7 +285,7 @@ export default function BookingSummaryScreen() {
                 {
                   id: "FIRSTFIX20",
                   label: "FIRSTFIX20 (-₦2,500)",
-                  subtitle: "First repair escrow savings applied",
+                  subtitle: "First repair savings applied",
                   icon: "sparkles-outline",
                 },
                 {
@@ -303,7 +303,7 @@ export default function BookingSummaryScreen() {
                 {
                   id: "NONE",
                   label: "No Promo Code",
-                  subtitle: "Standard escrow pricing",
+                  subtitle: "Standard service pricing",
                   icon: "remove-circle-outline",
                 },
               ]}
@@ -338,7 +338,7 @@ export default function BookingSummaryScreen() {
             />
           </Animated.View>
 
-          {/* 5. Transparent Escrow Breakdown Card */}
+          {/* 5. Transparent Price Breakdown Card */}
           <Animated.View entering={FadeInDown.delay(110).duration(260)}>
             <GlossyCard
               variant="white"
@@ -346,7 +346,7 @@ export default function BookingSummaryScreen() {
               style={{ marginBottom: 14 }}
               contentStyle={styles.breakdownBody}
             >
-              <Text style={styles.breakdownTitle}>Price & Escrow Breakdown</Text>
+              <Text style={styles.breakdownTitle}>Price Breakdown</Text>
 
               <View style={styles.priceRow}>
                 <Text style={styles.priceLabel}>Estimated Labor</Text>
@@ -361,7 +361,7 @@ export default function BookingSummaryScreen() {
                 </Text>
               </View>
               <View style={styles.priceRow}>
-                <Text style={styles.priceLabel}>Escrow Protection Fee</Text>
+                <Text style={styles.priceLabel}>Payment Protection Fee</Text>
                 <Text style={styles.priceVal}>
                   ₦{pricing.platformFee.toLocaleString()}
                 </Text>
@@ -404,7 +404,7 @@ export default function BookingSummaryScreen() {
                     size={17}
                     color={colors.brand.royal}
                   />
-                  <Text style={styles.totalLabel}>Total Escrow</Text>
+                  <Text style={styles.totalLabel}>Total Due</Text>
                 </View>
                 <RollingNumber
                   value={`₦${pricing.totalAmount.toLocaleString()}`}
@@ -414,9 +414,9 @@ export default function BookingSummaryScreen() {
               </View>
             </GlossyCard>
 
-            {/* 6. Escrow Protection Agreement Checkbox */}
+            {/* 6. Payment Protection Agreement Checkbox */}
             <GlossyCheckbox
-              label="I understand funds stay safely in Skilled4U Escrow"
+              label="I understand my payment is held safely until completion"
               subtitle="Released only after I share my 4-digit Handshake PIN upon satisfactory completion."
               checked={draft.escrowAgreed}
               onToggle={(v) => {
@@ -443,7 +443,7 @@ export default function BookingSummaryScreen() {
         <View style={[styles.bottomDock, { paddingBottom: bottomSafePad }]}>
           <SlideToConfirm
             label={`Slide to confirm • ₦${pricing.totalAmount.toLocaleString()}`}
-            loadingLabel="Securing Escrow & Dispatching..."
+            loadingLabel="Confirming & Dispatching..."
             doneLabel="Confirmed!"
             status={slideStatus}
             disabled={!draft.escrowAgreed}

@@ -96,13 +96,27 @@ export function OAuthButton({
         {provider === "google" ? (
           <Image
             source={images.googleIcon}
-            style={{ width: 21, height: 21 }}
+            style={{ width: 21, height: 21, flexShrink: 0 }}
             resizeMode="contain"
           />
         ) : (
-          <Ionicons name={iconName} size={21} color={colors.brand.royal} />
+          <Ionicons
+            name={iconName}
+            size={21}
+            color={colors.brand.royal}
+            style={{ flexShrink: 0 }}
+          />
         )}
-        <Text style={styles.label}>{title}</Text>
+        <Text
+          style={styles.label}
+          numberOfLines={1}
+          ellipsizeMode="tail"
+          adjustsFontSizeToFit
+          minimumFontScale={0.8}
+          maxFontSizeMultiplier={1.15}
+        >
+          {title}
+        </Text>
       </View>
     </AnimatedPressable>
   );
@@ -110,15 +124,18 @@ export function OAuthButton({
 
 const styles = StyleSheet.create({
   btn: {
-    height: 56,
+    minHeight: 54,
     width: "100%",
+    maxWidth: "100%",
+    minWidth: 0,
     borderRadius: 999,
     borderWidth: 1.5,
     borderColor: "#9AC4FF",
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
-    paddingHorizontal: 22,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
     ...shadows.card,
   },
   specularSheen: {
@@ -131,14 +148,21 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: 999,
   },
   innerRow: {
+    width: "100%",
+    maxWidth: "100%",
+    minWidth: 0,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    flexShrink: 1,
   },
   label: {
+    flexShrink: 1,
+    minWidth: 0,
     fontFamily: "Poppins-SemiBold",
-    fontSize: 15.5,
+    fontSize: 15,
     color: colors.brand.royal,
-    marginLeft: 10,
+    marginLeft: 9,
+    includeFontPadding: false,
   },
 });

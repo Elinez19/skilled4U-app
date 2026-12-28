@@ -48,13 +48,13 @@ const STATUS_OPTIONS = [
   {
     id: "In Progress",
     label: "Work In Progress",
-    subtitle: "Timer & escrow protection active",
+    subtitle: "Timer & payment protection active",
     icon: "construct-outline" as const,
   },
   {
     id: "Completed",
     label: "Mark Completed (Enter PIN)",
-    subtitle: "Verify PIN to release escrow payout",
+    subtitle: "Verify PIN to release payout",
     icon: "shield-checkmark-outline" as const,
   },
 ];
@@ -109,7 +109,7 @@ export function JobStatusActionModal({
             onPress={handleCommitStatus}
           />
           <View style={styles.secondaryRow}>
-            <View style={{ flex: 1 }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
               <GlossyButton
                 title="Message"
                 variant="whiteBlue"
@@ -121,7 +121,7 @@ export function JobStatusActionModal({
                 }}
               />
             </View>
-            <View style={{ flex: 1 }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
               <GlossyButton
                 title="Call Client"
                 variant="whiteBlue"

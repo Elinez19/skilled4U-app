@@ -16,6 +16,7 @@ import {
   View,
 } from "react-native";
 import Toast from "react-native-toast-message";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { images } from "../../constants/images";
 import { LocationResult, MapLayerType } from "../../data/locations";
 import {
@@ -65,6 +66,7 @@ export function AddressManagerView({
   showBackButton = true,
 }: AddressManagerViewProps) {
   const dispatch = useAppDispatch();
+  const insets = useSafeAreaInsets();
 
   // Navigation flow state
   const [currentStep, setCurrentStep] = useState<AddressFlowStep>(initialStep);
@@ -530,7 +532,12 @@ export function AddressManagerView({
           onPinMoved={handlePinMoved}
         >
           {/* Top Floating Controls on Map */}
-          <View style={styles.mapFloatingBar}>
+          <View
+            style={[
+              styles.mapFloatingBar,
+              { top: Math.max(insets.top + 8, 16) },
+            ]}
+          >
             {showBackButton && (
               <TouchableOpacity
                 onPress={() => {
@@ -613,11 +620,14 @@ export function AddressManagerView({
               </TouchableOpacity>
 
               <Text
-                className="text-[20px] text-[#003B73] text-center flex-1 mr-10"
+                className="text-[20px] text-[#003B73] text-center flex-1 mx-2"
                 style={{ fontFamily: "Poppins-Bold" }}
+                numberOfLines={1}
               >
                 Add new address
               </Text>
+
+              <View className="w-10 h-10" />
             </View>
 
             {/* Label 1: Add Address Label */}
@@ -784,14 +794,18 @@ export function AddressManagerView({
               activeOpacity={0.85}
               onPress={handleSaveAddress}
               disabled={isSaving}
-              className="w-full bg-primary py-4 rounded-full items-center justify-center shadow-md mb-6"
+              className="w-full bg-primary px-5 py-4 rounded-full items-center justify-center shadow-md mb-6 overflow-hidden"
             >
               {isSaving ? (
                 <ActivityIndicator size="small" color="#FFFFFF" />
               ) : (
                 <Text
-                  className="text-white text-[16px]"
-                  style={{ fontFamily: "Poppins-Bold" }}
+                  className="text-white text-[15.5px]"
+                  style={{ fontFamily: "Poppins-Bold", includeFontPadding: false }}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.82}
+                  maxFontSizeMultiplier={1.15}
                 >
                   Save Address
                 </Text>
@@ -840,12 +854,16 @@ export function AddressManagerView({
             <TouchableOpacity
               activeOpacity={0.85}
               onPress={() => setCurrentStep("add")}
-              className="w-full border-2 border-[#00A8E8] rounded-full py-3.5 items-center justify-center flex-row mb-6 bg-white"
+              className="w-full border-2 border-[#00A8E8] rounded-full px-5 py-3.5 items-center justify-center flex-row mb-6 bg-white overflow-hidden"
             >
               <Feather name="plus" size={18} color="#00A8E8" />
               <Text
-                className="text-[#00A8E8] text-[15.5px] ml-2"
-                style={{ fontFamily: "Poppins-SemiBold" }}
+                className="text-[#00A8E8] text-[15px] ml-2 shrink"
+                style={{ fontFamily: "Poppins-SemiBold", includeFontPadding: false }}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.82}
+                maxFontSizeMultiplier={1.15}
               >
                 Add New Address
               </Text>
@@ -926,12 +944,16 @@ export function AddressManagerView({
             <TouchableOpacity
               activeOpacity={0.85}
               onPress={() => setCurrentStep("add")}
-              className="w-full border-2 border-[#00A8E8] rounded-full py-3.5 items-center justify-center flex-row mb-4 bg-white"
+              className="w-full border-2 border-[#00A8E8] rounded-full px-5 py-3.5 items-center justify-center flex-row mb-4 bg-white overflow-hidden"
             >
               <Feather name="plus" size={18} color="#00A8E8" />
               <Text
-                className="text-[#00A8E8] text-[15.5px] ml-2"
-                style={{ fontFamily: "Poppins-SemiBold" }}
+                className="text-[#00A8E8] text-[15px] ml-2 shrink"
+                style={{ fontFamily: "Poppins-SemiBold", includeFontPadding: false }}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.82}
+                maxFontSizeMultiplier={1.15}
               >
                 Add New Address
               </Text>
@@ -941,11 +963,15 @@ export function AddressManagerView({
             <TouchableOpacity
               activeOpacity={0.85}
               onPress={handleFinishSetupOrConfirm}
-              className="w-full bg-primary py-4 rounded-full items-center justify-center shadow-md mb-6"
+              className="w-full bg-primary px-5 py-4 rounded-full items-center justify-center shadow-md mb-6 overflow-hidden"
             >
               <Text
-                className="text-white text-[16px]"
-                style={{ fontFamily: "Poppins-Bold" }}
+                className="text-white text-[15.5px]"
+                style={{ fontFamily: "Poppins-Bold", includeFontPadding: false }}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.82}
+                maxFontSizeMultiplier={1.15}
               >
                 {primaryButtonLabel || "Finish Account Setup"}
               </Text>
@@ -975,7 +1001,7 @@ const styles = StyleSheet.create({
   },
   mapFloatingBar: {
     position: "absolute",
-    top: Platform.OS === "ios" ? 54 : 40,
+    top: 16,
     left: 20,
     right: 20,
     flexDirection: "row",

@@ -20,6 +20,7 @@ import { useMotionSounds } from "../../motion/sounds";
 
 const CUSTOMER_MENU_ITEMS = [
   { id: "bookings", title: "My Bookings", icon: "calendar-outline" as const },
+  { id: "reviews", title: "My Reviews", icon: "star-outline" as const },
   { id: "wallet", title: "Wallet & Payments", icon: "wallet-outline" as const },
   { id: "saved", title: "Saved Artisans & Services", icon: "heart-outline" as const },
   { id: "radar", title: "Live Artisan Radar", icon: "map-outline" as const },
@@ -31,6 +32,7 @@ const CUSTOMER_MENU_ITEMS = [
 ];
 
 const ARTISAN_MENU_ITEMS = [
+  { id: "reviews", title: "Ratings & Reviews", icon: "star-outline" as const },
   { id: "edit-profile", title: "Edit Profile", icon: "create-outline" as const },
   { id: "skills", title: "Skills & Experience", icon: "construct-outline" as const },
   { id: "documents", title: "Verification Docs", icon: "document-text-outline" as const },
@@ -89,6 +91,9 @@ export default function AccountScreen() {
     switch (id) {
       case "bookings":
         router.push("/(tabs)/jobs");
+        break;
+      case "reviews":
+        router.push("/reviews" as any);
         break;
       case "wallet":
         router.push("/(tabs)/market");
@@ -218,7 +223,9 @@ export default function AccountScreen() {
               <View style={styles.verifiedGlassPill}>
                 <Ionicons name="checkmark-circle" size={13} color="#FFFFFF" />
                 <Text style={styles.verifiedGlassText}>
-                  {role === "artisan" ? "4.9★ Verified Pro" : "Verified Member"}
+                  {role === "artisan"
+                    ? `${(artisanProfile?.rating ?? 5.0).toFixed(1)}★ (${artisanProfile?.reviewsCount ?? 0}) · Verified Pro`
+                    : "Verified Member"}
                 </Text>
               </View>
             </View>

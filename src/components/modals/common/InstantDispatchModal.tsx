@@ -39,7 +39,7 @@ export function InstantDispatchModal({
   onClose,
 }: InstantDispatchModalProps) {
   const { showIsland } = useDynamicIsland();
-  const { createBooking, savedAddress } = useMarketplace();
+  const { role, createBooking, savedAddress } = useMarketplace();
   const reducedMotion = useReducedMotion();
 
   const [selectedServiceId, setSelectedServiceId] = useState("plumbing");
@@ -80,6 +80,10 @@ export function InstantDispatchModal({
   const activeService =
     DISPATCH_SERVICES.find((s) => s.id === selectedServiceId) ??
     DISPATCH_SERVICES[0];
+
+  if (role === "artisan") {
+    return null;
+  }
 
   const handleStartMatching = () => {
     setStage("matching");

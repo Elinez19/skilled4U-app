@@ -133,7 +133,7 @@ export default function WalletAndEarningsScreen() {
       <View className="flex-row items-center justify-between px-5 pt-2 pb-3">
         <View>
           <Text style={styles.eyebrow}>
-            {role === "artisan" ? "Escrow & Payouts" : "Skilled4U Wallet"}
+            {role === "artisan" ? "Wallet & Payouts" : "Skilled4U Wallet"}
           </Text>
           <Text style={styles.pageTitle}>
             {role === "customer"
@@ -184,6 +184,10 @@ export default function WalletAndEarningsScreen() {
                       styles.segmentText,
                       { color: active ? "#FFFFFF" : colors.brand.ink },
                     ]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.8}
+                    maxFontSizeMultiplier={1.15}
                   >
                     {v === "wallet" ? "Wallet & Withdraw" : "Earnings Analytics"}
                   </Text>
@@ -454,6 +458,10 @@ export default function WalletAndEarningsScreen() {
                         styles.periodText,
                         { color: active ? "#FFFFFF" : colors.brand.slate },
                       ]}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.8}
+                      maxFontSizeMultiplier={1.15}
                     >
                       {period}
                     </Text>
@@ -479,7 +487,7 @@ export default function WalletAndEarningsScreen() {
                 style={styles.halfStat}
                 contentStyle={{ padding: 16 }}
               >
-                <Text style={styles.statLabel}>Active Escrow</Text>
+                <Text style={styles.statLabel}>Active Bookings</Text>
                 <Text style={styles.statValue}>{upcomingCount}</Text>
               </GlossyCard>
             </View>
@@ -583,14 +591,18 @@ const styles = StyleSheet.create({
   },
   segmentBtn: {
     flex: 1,
+    minWidth: 0,
     paddingVertical: 8,
+    paddingHorizontal: 8,
     borderRadius: 999,
     alignItems: "center",
+    justifyContent: "center",
     overflow: "hidden",
   },
   segmentText: {
     fontFamily: "Poppins-SemiBold",
     fontSize: 12.5,
+    includeFontPadding: false,
   },
   scrollContent: {
     paddingHorizontal: 18,
@@ -686,9 +698,12 @@ const styles = StyleSheet.create({
   periodPill: {
     width: "31.5%",
     paddingVertical: 8,
+    paddingHorizontal: 6,
     borderRadius: 999,
     alignItems: "center",
+    justifyContent: "center",
     borderWidth: 1.5,
+    overflow: "hidden",
   },
   periodPillActive: {
     backgroundColor: colors.brand.royal,
@@ -702,6 +717,7 @@ const styles = StyleSheet.create({
   periodText: {
     fontFamily: "Poppins-SemiBold",
     fontSize: 11.5,
+    includeFontPadding: false,
   },
   halfStat: {
     width: "48.2%",

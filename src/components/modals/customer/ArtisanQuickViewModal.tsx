@@ -63,7 +63,7 @@ export function ArtisanQuickViewModal({
               />
             </Pressable>
           ) : null}
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
             <GlossyButton
               title="Book Appointment"
               rightBadge={artisan.hourlyRate}
@@ -111,7 +111,7 @@ export function ArtisanQuickViewModal({
 
       {/* Trust Pills */}
       <View style={styles.badgeWrap}>
-        {["Verified ID", "Background Checked", "Escrow Insured"].map((b) => (
+        {["Verified ID", "Background Checked", "Payment Insured"].map((b) => (
           <View key={b} style={styles.trustPill}>
             <Ionicons
               name="checkmark-circle"

@@ -17,6 +17,7 @@ export interface ReviewSubmission {
   tags: string[];
   comment: string;
   tipAmount: number;
+  images?: string[];
 }
 
 interface ServiceRatingModalProps {
@@ -79,6 +80,14 @@ export function ServiceRatingModal({
       subtitle="How was your service experience?"
       scrollable
       maxHeight="90%"
+      footer={
+        <GlossyButton
+          title="Submit Review & Release Payment"
+          variant="blue"
+          size="md"
+          onPress={handleSubmit}
+        />
+      }
     >
       {/* Service Completed Header */}
       <View className="items-center mb-4">
@@ -186,7 +195,7 @@ export function ServiceRatingModal({
       >
         Add a Tip for {artisanName.split(" ")[0]}?
       </Text>
-      <View className="flex-row mb-5">
+      <View className="flex-row gap-2 mb-2">
         {TIP_OPTIONS.map((tip) => {
           const isSelected = selectedTip === tip;
           return (
@@ -194,7 +203,7 @@ export function ServiceRatingModal({
               key={tip}
               activeOpacity={0.8}
               onPress={() => setSelectedTip(tip)}
-              className={`flex-1 py-2.5 rounded-2xl items-center mr-2 border ${
+              className={`flex-1 min-w-0 px-1.5 py-2.5 rounded-2xl items-center justify-center border ${
                 isSelected
                   ? "bg-[#1664F6] border-[#1664F6]"
                   : "bg-[#EDF5FF] border-[#D8E8FF]"
@@ -204,7 +213,14 @@ export function ServiceRatingModal({
                 className={`text-[12px] ${
                   isSelected ? "text-white" : "text-[#003B73]"
                 }`}
-                style={{ fontFamily: "Poppins-SemiBold" }}
+                style={{
+                  fontFamily: "Poppins-SemiBold",
+                  includeFontPadding: false,
+                }}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+                maxFontSizeMultiplier={1.15}
               >
                 {tip === 0 ? "No tip" : `₦${tip}`}
               </Text>
@@ -212,14 +228,6 @@ export function ServiceRatingModal({
           );
         })}
       </View>
-
-      {/* Submit CTA */}
-      <GlossyButton
-        title="Submit Review & Release Escrow"
-        variant="blue"
-        size="md"
-        onPress={handleSubmit}
-      />
     </BaseBottomSheet>
   );
 }

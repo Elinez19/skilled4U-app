@@ -40,10 +40,51 @@ export function isArtisanSessionVerified(
   return session.artisanProfile?.kycStatus === "verified";
 }
 
+export function hasArtisanSubmittedApplication(
+  session: AuthSessionResponse | null | undefined
+): boolean {
+  if (!session?.user || session.user.role !== "artisan") return false;
+  if (isArtisanSessionVerified(session)) return true;
+  const checklist = session.onboardingChecklist;
+  const kycStatus = checklist?.kycStatus || session.artisanProfile?.kycStatus;
+  if (checklist?.kycSubmitted === true) return true;
+  if (
+    session.user.onboardingStatus === "pending_kyc" ||
+    session.user.onboardingStatus === "kyc_rejected"
+  ) {
+    return true;
+  }
+  if (
+    checklist?.nextRoute === "artisan_status" ||
+    checklist?.nextRoute === "artisan_dashboard"
+  ) {
+    return true;
+  }
+  return (
+    kycStatus === "pending_review" ||
+    kycStatus === "under_review" ||
+    kycStatus === "pending" ||
+    kycStatus === "resubmission_required" ||
+    kycStatus === "reverification_required" ||
+    kycStatus === "permanently_rejected" ||
+    kycStatus === "rejected"
+  );
+}
+
+export function isArtisanPendingApproval(
+  session: AuthSessionResponse | null | undefined
+): boolean {
+  if (!session?.user || session.user.role !== "artisan") return false;
+  return (
+    hasArtisanSubmittedApplication(session) && !isArtisanSessionVerified(session)
+  );
+}
+
 /**
- * Determines the exact Uber-style Expo Router destination based on live backend user & KYC state.
- * Unverified artisans are strictly routed through Onboarding Wizard -> KYC -> Approval Hub
- * and cannot bypass into the live dispatch dashboard until Admin approval.
+ * Determines the Expo Router destination based on live backend user & KYC state.
+ * Artisans who have submitted their application can sign in to the artisan app
+ * before admin approval, where job browsing/applying stays locked behind an
+ * admin-approval notification modal until verified.
  */
 export function resolvePostAuthRoute(
   session: AuthSessionResponse | null | undefined
@@ -68,20 +109,12 @@ export function resolvePostAuthRoute(
     const kycStatus =
       onboardingChecklist?.kycStatus || artisanProfile?.kycStatus || "not_submitted";
 
-    if (nextRoute === "artisan_dashboard" || kycStatus === "verified") {
-      return "/(tabs)?role=artisan";
-    }
-
     if (
-      nextRoute === "artisan_status" ||
-      kycStatus === "pending_review" ||
-      kycStatus === "under_review" ||
-      kycStatus === "resubmission_required" ||
-      kycStatus === "reverification_required" ||
-      kycStatus === "permanently_rejected" ||
-      kycStatus === "rejected"
+      nextRoute === "artisan_dashboard" ||
+      kycStatus === "verified" ||
+      hasArtisanSubmittedApplication(session)
     ) {
-      return "/artisan-status";
+      return "/(tabs)?role=artisan";
     }
 
     if (nextRoute === "artisan_kyc") {

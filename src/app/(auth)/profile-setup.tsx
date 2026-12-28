@@ -436,22 +436,26 @@ export default function ProfileSetupScreen() {
           <View className="flex-1 justify-between">
             {/* Top Navigation Bar with Back Arrow + 3 Connected Step Dots */}
             <View className="flex-row items-center justify-between px-6 pt-3 pb-2">
-              <TouchableOpacity
-                onPress={handleArtisanBack}
-                className="w-10 h-10 rounded-full bg-white border border-[#D6ECFA] items-center justify-center"
-              >
-                <Ionicons name="arrow-back" size={20} color="#003B73" />
-              </TouchableOpacity>
+              <View style={{ minWidth: 74, alignItems: "flex-start" }}>
+                <TouchableOpacity
+                  onPress={handleArtisanBack}
+                  className="w-10 h-10 rounded-full bg-white border border-[#D6ECFA] items-center justify-center"
+                >
+                  <Ionicons name="arrow-back" size={20} color="#003B73" />
+                </TouchableOpacity>
+              </View>
 
               {artisanStep < 4 ? renderStepDots() : <View />}
 
-              <View className="px-2.5 py-1 rounded-full bg-[#E6F7FF] border border-[#B8E2F8]">
-                <Text
-                  className="text-[11px] text-[#003B73]"
-                  style={{ fontFamily: "Poppins-SemiBold" }}
-                >
-                  {artisanStep < 4 ? `Step ${artisanStep}/3` : "Done"}
-                </Text>
+              <View style={{ minWidth: 74, alignItems: "flex-end" }}>
+                <View className="px-2.5 py-1 rounded-full bg-[#E6F7FF] border border-[#B8E2F8]">
+                  <Text
+                    className="text-[11px] text-[#003B73]"
+                    style={{ fontFamily: "Poppins-SemiBold" }}
+                  >
+                    {artisanStep < 4 ? `Step ${artisanStep}/3` : "Done"}
+                  </Text>
+                </View>
               </View>
             </View>
 

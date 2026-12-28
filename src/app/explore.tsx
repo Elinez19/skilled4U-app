@@ -285,7 +285,7 @@ export default function ExploreRadarScreen() {
                     <Text style={styles.cardPriceVal}>{artisan.hourlyRate}</Text>
                   </View>
 
-                  <View style={{ flex: 1 }}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
                     <GlossyButton
                       title="View & Book"
                       variant="blue"

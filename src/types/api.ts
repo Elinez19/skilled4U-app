@@ -206,6 +206,9 @@ export interface ApiBooking {
   address: string;
   agreedAmount: number;
   paymentStatus: PaymentStatus;
+  hasReview?: boolean;
+  reviewId?: string | null;
+  reviewRating?: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -242,15 +245,44 @@ export interface ApiPayment {
   createdAt: string;
 }
 
+export type WouldHireAgainOption = "definitely" | "probably" | "maybe" | "no";
+
 export interface ApiReview {
   id: string;
+  bookingId?: string | null;
+  artisanId?: string;
+  clientId?: string | null;
   clientName: string;
+  clientAvatar?: string | null;
   artisanName: string;
   serviceTitle: string;
   rating: number;
   comment: string;
+  tags?: string[];
+  images?: string[];
+  wouldHireAgain?: WouldHireAgainOption | null;
+  isPublic?: boolean;
+  tipAmount?: number;
+  artisanReply?: string | null;
+  artisanRepliedAt?: string | null;
   status: "verified" | "pending" | "rejected";
   createdAt: string;
+  createdAtIso?: string;
+  updatedAtIso?: string;
+}
+
+export interface ApiReviewSummary {
+  averageRating: number;
+  totalReviews: number;
+  distribution: Record<1 | 2 | 3 | 4 | 5, number>;
+  wouldHireAgainPercent: number | null;
+  topTags: Array<{ tag: string; count: number }>;
+}
+
+export interface ApiReviewsWithSummary {
+  data: ApiReview[];
+  total: number;
+  summary: ApiReviewSummary;
 }
 
 export interface ApiSupportTicket {
@@ -296,4 +328,71 @@ export interface AuthSessionResponse {
   verificationEmailSent?: boolean;
   welcomeEmailSent?: boolean;
   adminNotified?: boolean;
+}
+
+export type ChatRole = "client" | "artisan" | "admin";
+
+export interface ApiChatParticipant {
+  userId: string;
+  name: string;
+  email: string;
+  role: ChatRole;
+  avatarUrl: string | null;
+  trade: string | null;
+  lastReadMessageId: string | null;
+  lastReadAt: string | null;
+  unreadCount: number;
+}
+
+export interface ApiChatConversation {
+  id: string;
+  type: "booking" | "direct" | "support";
+  status: "open" | "closed" | "archived";
+  title: string;
+  bookingId: string | null;
+  bookingCode: string | null;
+  supportTicketId: string | null;
+  ticketCode: string | null;
+  clientUserId: string | null;
+  artisanUserId: string | null;
+  assignedAdminId: string | null;
+  lastMessageText: string | null;
+  lastMessageSenderId: string | null;
+  lastMessageAt: string;
+  createdAt: string;
+  updatedAt: string;
+  unreadCount: number;
+  counterparty: {
+    userId: string | null;
+    name: string;
+    role: ChatRole;
+    roleLabel: string;
+    avatarUrl: string | null;
+    trade: string | null;
+  };
+  participants: ApiChatParticipant[];
+}
+
+export interface ApiChatMessage {
+  id: string;
+  conversationId: string;
+  senderUserId: string | null;
+  senderName: string;
+  senderRole: "client" | "artisan" | "admin" | "system";
+  body: string;
+  messageType: "text" | "image" | "system";
+  attachmentUrl: string | null;
+  clientTempId: string | null;
+  createdAt: string;
+}
+
+export interface ApiChatConversationsResponse {
+  data: ApiChatConversation[];
+  totalUnreadCount: number;
+}
+
+export interface ApiChatMessagesResponse {
+  data: ApiChatMessage[];
+  conversation: ApiChatConversation | null;
+  counterpartyLastReadAt: string | null;
 }

@@ -15,6 +15,8 @@ import { Artisan, ARTISANS } from "../data/artisans";
 import { Category, POPULAR_CATEGORIES } from "../data/categories";
 import { useArtisans, useUpdateArtisanMeMutation } from "../hooks/useArtisans";
 import {
+  isArtisanPendingApproval as checkArtisanPendingApproval,
+  isArtisanSessionVerified,
   toMobileRole,
   useAuthSession,
   useBackendNotifications,
@@ -31,7 +33,14 @@ import {
   usePayments,
   useReleaseEscrowMutation,
 } from "../hooks/usePayments";
-import { useCreateReviewMutation } from "../hooks/useReviews";
+import {
+  useCreateReviewMutation,
+  useUpdateReviewMutation,
+} from "../hooks/useReviews";
+import type {
+  CreateReviewPayload,
+  UpdateReviewPayload,
+} from "../api/marketplace.api";
 import {
   formatBookingDateTime,
   formatBookingStatusLabel,
@@ -82,6 +91,9 @@ export interface LiveBooking {
   tab: BookingTab;
   notes?: string;
   isLiveApi?: boolean;
+  hasReview?: boolean;
+  reviewId?: string | null;
+  reviewRating?: number | null;
 }
 
 export interface WalletTransaction {
@@ -158,6 +170,12 @@ interface MarketplaceContextValue {
   isSessionLoading: boolean;
   authUser: ApiUser | null;
   artisanProfile: ApiArtisan | null;
+  isArtisanVerified: boolean;
+  isArtisanPendingApproval: boolean;
+  pendingApprovalModalVisible: boolean;
+  pendingApprovalNotice: string | null;
+  openPendingApprovalModal: (notice?: string) => void;
+  closePendingApprovalModal: () => void;
 
   role: UserRole;
   setRole: (next: UserRole) => void;
@@ -203,11 +221,8 @@ interface MarketplaceContextValue {
     paymentMethod?: "card" | "bank_transfer" | "mobile_money" | "usdt"
   ) => Promise<void>;
   releaseBookingEscrow: (paymentId: string) => Promise<void>;
-  submitBookingReview: (input: {
-    bookingId: string;
-    rating: number;
-    comment: string;
-  }) => Promise<void>;
+  submitBookingReview: (input: CreateReviewPayload) => Promise<void>;
+  updateBookingReview: (id: string, payload: UpdateReviewPayload) => Promise<void>;
   toggleArtisanOnline: (isOnline: boolean) => Promise<void>;
   isTogglingOnline: boolean;
   refreshMarketplace: () => Promise<void>;
@@ -319,7 +334,7 @@ const INITIAL_TRANSACTIONS: WalletTransaction[] = [
   {
     id: "tx-c1",
     role: "customer",
-    title: "Escrow Hold — Sink Repair",
+    title: "Protected Payment — Sink Repair",
     subtitle: "Emeka Okafor • Plumber",
     dateTime: "Today • 10:35 AM",
     amount: "-₦15,000",
@@ -339,7 +354,7 @@ const INITIAL_TRANSACTIONS: WalletTransaction[] = [
   {
     id: "tx-a1",
     role: "artisan",
-    title: "Escrow Payout Released",
+    title: "Job Payout Released",
     subtitle: "Bathroom pipe replacement",
     dateTime: "Today • 10:00 AM",
     amount: "+₦20,000",
@@ -365,7 +380,7 @@ const INITIAL_NOTIFICATIONS: AppNotification[] = [
     title: "Emeka Okafor is 12 mins away",
     subtitle: "Fix leaking kitchen sink • Live GPS active",
     details:
-      "Emeka Okafor has departed for 12 Freedom Street, Wuse 2, Abuja. Share Handshake PIN 4921 upon arrival to start escrow-protected work.",
+      "Emeka Okafor has departed for 12 Freedom Street, Wuse 2, Abuja. Share Handshake PIN 4921 upon arrival to start protected work.",
     timeAgo: "Just now",
     timeGroup: "new",
     unread: true,
@@ -379,17 +394,17 @@ const INITIAL_NOTIFICATIONS: AppNotification[] = [
   {
     id: "n-2",
     category: "Payments",
-    title: "Escrow Protection Active",
+    title: "Payment Protection Active",
     subtitle: "₦15,000 held safely until work is approved",
     details:
-      "Your payment of ₦15,000 for Kitchen Sink Repair is locked in Skilled4U Escrow and only releases when you verify completion.",
+      "Your payment of ₦15,000 for Kitchen Sink Repair is held safely by Skilled4U and only releases when you verify completion.",
     timeAgo: "18m ago",
     timeGroup: "new",
     unread: true,
     icon: "shield-checkmark",
     amountBadge: "₦15,000",
     route: "/(tabs)/market",
-    counterpartyName: "Skilled4U Escrow",
+    counterpartyName: "Skilled4U Safe Pay",
   },
   {
     id: "n-3",
@@ -469,6 +484,9 @@ function mapApiBookingToLive(
     tab: mapBookingStatusToTab(row.status),
     notes: row.description,
     isLiveApi: true,
+    hasReview: Boolean(row.hasReview),
+    reviewId: row.reviewId ?? null,
+    reviewRating: row.reviewRating ?? null,
   };
 }
 
@@ -492,7 +510,7 @@ function mapApiPaymentToTx(
       role: "artisan",
       title: isSettled
         ? `Payout Settled • ${row.reference.slice(-6)}`
-        : `Escrow ${row.escrowStatus === "held" ? "Held" : "Pending"}`,
+        : `Payment ${row.escrowStatus === "held" ? "Protected" : "Pending"}`,
       subtitle: `Client: ${row.clientName}`,
       dateTime: dateLabel,
       amount: `+${formatNaira(row.artisanPayout || row.amount)}`,
@@ -510,7 +528,7 @@ function mapApiPaymentToTx(
       row.escrowStatus === "released"
         ? `Released to ${row.artisanName}`
         : row.escrowStatus === "held"
-          ? `Escrow Held — ${row.artisanName}`
+          ? `Protected — ${row.artisanName}`
           : `Payment (${row.status})`,
     subtitle: `${row.paymentMethod.replace("_", " ")} • ${row.reference.slice(-6)}`,
     dateTime: dateLabel,
@@ -537,6 +555,30 @@ export function MarketplaceProvider({
   const authUser = authQuery.data?.user ?? null;
   const artisanProfile = authQuery.data?.artisanProfile ?? null;
   const isAuthenticated = Boolean(authUser);
+  const isArtisanVerified = isArtisanSessionVerified(authQuery.data);
+  const isArtisanPendingApproval = checkArtisanPendingApproval(authQuery.data);
+  const [pendingApprovalModalVisible, setPendingApprovalModalVisible] =
+    useState(false);
+  const [pendingApprovalNotice, setPendingApprovalNotice] = useState<
+    string | null
+  >(null);
+
+  const openPendingApprovalModal = useCallback((notice?: string) => {
+    setPendingApprovalNotice(notice ?? null);
+    setPendingApprovalModalVisible(true);
+  }, []);
+
+  const closePendingApprovalModal = useCallback(() => {
+    setPendingApprovalModalVisible(false);
+    setPendingApprovalNotice(null);
+  }, []);
+
+  useEffect(() => {
+    if (!isArtisanPendingApproval && pendingApprovalModalVisible) {
+      setPendingApprovalModalVisible(false);
+      setPendingApprovalNotice(null);
+    }
+  }, [isArtisanPendingApproval, pendingApprovalModalVisible]);
 
   const categoriesQuery = useCategories();
   const artisansQuery = useArtisans({ kycStatus: "verified" });
@@ -550,6 +592,7 @@ export function MarketplaceProvider({
   const initPaymentMutation = useInitializePaymentMutation();
   const releaseEscrowMutation = useReleaseEscrowMutation();
   const createReviewMutation = useCreateReviewMutation();
+  const updateReviewMutation = useUpdateReviewMutation();
   const updateArtisanMeMutation = useUpdateArtisanMeMutation();
 
   // 2. Local client UI & guest-mode fallback state
@@ -582,7 +625,9 @@ export function MarketplaceProvider({
           ? row.data.route
           : row.type.startsWith("kyc_")
             ? "/artisan-status"
-            : undefined;
+            : row.type === "new_review" || row.type === "review_reply"
+              ? "/reviews"
+              : undefined;
       const icon: keyof typeof Ionicons.glyphMap =
         row.type === "kyc_approved"
           ? "shield-checkmark"
@@ -591,7 +636,11 @@ export function MarketplaceProvider({
             ? "alert-circle"
             : row.type === "kyc_rejected"
               ? "close-circle"
-              : "notifications";
+              : row.type === "new_review"
+                ? "star"
+                : row.type === "review_reply"
+                  ? "chatbubble-ellipses"
+                  : "notifications";
       const created = new Date(row.createdAt);
       const timeAgo = Number.isNaN(created.getTime())
         ? "Just now"
@@ -865,7 +914,7 @@ export function MarketplaceProvider({
         {
           id: `tx-${Date.now()}`,
           role: "customer",
-          title: `Escrow — ${input.service}`,
+          title: `Safe Pay — ${input.service}`,
           subtitle: `${matched.name} (${matched.trade})`,
           dateTime: "Just now",
           amount: `-${formattedPrice}`,
@@ -1014,9 +1063,9 @@ export function MarketplaceProvider({
       await releaseEscrowMutation.mutateAsync(paymentId);
       pushNotification({
         category: "Payments",
-        title: "Escrow Released",
-        subtitle: "Artisan payout initiated via Bachs.io",
-        details: "Funds have been released from escrow to the artisan's bank account.",
+        title: "Payment Released",
+        subtitle: "Artisan payout initiated",
+        details: "Funds have been released safely to the artisan's bank account.",
         icon: "checkmark-done-outline",
         route: "/(tabs)/market",
       });
@@ -1025,17 +1074,59 @@ export function MarketplaceProvider({
   );
 
   const submitBookingReview = useCallback(
-    async (input: { bookingId: string; rating: number; comment: string }) => {
-      await createReviewMutation.mutateAsync(input);
+    async (input: CreateReviewPayload) => {
+      if (isAuthenticated) {
+        await createReviewMutation.mutateAsync(input);
+      } else {
+        setLocalBookings((prev) =>
+          prev.map((b) =>
+            b.id === input.bookingId
+              ? {
+                  ...b,
+                  hasReview: true,
+                  reviewId: `rev_local_${Date.now()}`,
+                  reviewRating: input.rating,
+                }
+              : b
+          )
+        );
+      }
     },
-    [createReviewMutation]
+    [createReviewMutation, isAuthenticated]
+  );
+
+  const updateBookingReview = useCallback(
+    async (id: string, payload: UpdateReviewPayload) => {
+      if (isAuthenticated) {
+        await updateReviewMutation.mutateAsync({ id, payload });
+      } else if (payload.rating !== undefined) {
+        setLocalBookings((prev) =>
+          prev.map((b) =>
+            b.reviewId === id ? { ...b, reviewRating: payload.rating } : b
+          )
+        );
+      }
+    },
+    [isAuthenticated, updateReviewMutation]
   );
 
   const toggleArtisanOnline = useCallback(
     async (isOnline: boolean) => {
+      if (isOnline && isAuthenticated && role === "artisan" && !isArtisanVerified) {
+        openPendingApprovalModal(
+          "You cannot go online until an admin approves your artisan application."
+        );
+        return;
+      }
       await updateArtisanMeMutation.mutateAsync({ isOnline });
     },
-    [updateArtisanMeMutation]
+    [
+      isArtisanVerified,
+      isAuthenticated,
+      openPendingApprovalModal,
+      role,
+      updateArtisanMeMutation,
+    ]
   );
 
   const refreshMarketplace = useCallback(async () => {
@@ -1063,6 +1154,12 @@ export function MarketplaceProvider({
       budgetNumeric: number,
       clientName: string
     ) => {
+      if (isAuthenticated && role === "artisan" && !isArtisanVerified) {
+        openPendingApprovalModal(
+          "You cannot apply for jobs until an admin approves your artisan application."
+        );
+        return;
+      }
       setAppliedJobIds((prev) =>
         prev.includes(jobId) ? prev : [...prev, jobId]
       );
@@ -1104,7 +1201,16 @@ export function MarketplaceProvider({
         counterpartyName: clientName,
       });
     },
-    [isAuthenticated, localBookings, pushNotification, savedAddress, userName]
+    [
+      isArtisanVerified,
+      isAuthenticated,
+      localBookings,
+      openPendingApprovalModal,
+      pushNotification,
+      role,
+      savedAddress,
+      userName,
+    ]
   );
 
   const topUpCustomerWallet = useCallback(
@@ -1220,6 +1326,12 @@ export function MarketplaceProvider({
         isSessionLoading: authQuery.isLoading,
         authUser,
         artisanProfile,
+        isArtisanVerified,
+        isArtisanPendingApproval,
+        pendingApprovalModalVisible,
+        pendingApprovalNotice,
+        openPendingApprovalModal,
+        closePendingApprovalModal,
         role,
         setRole,
         userName,
@@ -1254,6 +1366,7 @@ export function MarketplaceProvider({
         payBookingEscrow,
         releaseBookingEscrow,
         submitBookingReview,
+        updateBookingReview,
         toggleArtisanOnline,
         isTogglingOnline: updateArtisanMeMutation.isPending,
         refreshMarketplace,

@@ -23,10 +23,21 @@ export const queryKeys = {
   },
   reviews: {
     all: ["reviews"] as const,
-    byArtisan: (artisanId: string) => ["reviews", artisanId] as const,
+    byArtisan: (
+      artisanId: string,
+      filters?: { rating?: number | null; sort?: "newest" | "highest" | "lowest" }
+    ) => ["reviews", "artisan", artisanId, filters ?? {}] as const,
+    mine: () => ["reviews", "mine"] as const,
+    byBooking: (bookingId: string) => ["reviews", "booking", bookingId] as const,
   },
   support: {
     tickets: () => ["support", "tickets"] as const,
     disputes: () => ["support", "disputes"] as const,
+  },
+  chat: {
+    all: ["chat"] as const,
+    conversations: () => ["chat", "conversations"] as const,
+    messages: (conversationId: string) =>
+      ["chat", "messages", conversationId] as const,
   },
 };

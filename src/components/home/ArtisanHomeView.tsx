@@ -33,6 +33,7 @@ import {
 } from "../modals";
 import {
   CelebrationBurst,
+  GlossyButton,
   GlossyCard,
   GlossyTopDrawer,
   TopDrawerNotificationItem,
@@ -55,6 +56,7 @@ export function ArtisanHomeView({
   const { showIsland } = useDynamicIsland();
   const {
     isAuthenticated,
+    isArtisanVerified,
     artisanProfile,
     artisanBalance,
     appliedJobIds,
@@ -66,11 +68,10 @@ export function ArtisanHomeView({
     dismissNotification,
     markNotificationRead,
     activeBooking,
+    openPendingApprovalModal,
   } = useMarketplace();
 
-  const isArtisanVerified = artisanProfile
-    ? artisanProfile.kycStatus === "verified"
-    : false;
+  const isApprovalLocked = isAuthenticated && !isArtisanVerified;
   const isArtisanOnline =
     isArtisanVerified && artisanProfile ? artisanProfile.isOnline : false;
 
@@ -87,12 +88,9 @@ export function ArtisanHomeView({
     }
 
     if (nextOnline && !isArtisanVerified) {
-      showIsland({
-        title: "Verification Required",
-        subtitle: "Complete Admin KYC approval before going online",
-        tone: "warning",
-      });
-      router.push("/artisan-status" as any);
+      openPendingApprovalModal(
+        "You cannot go online until an admin approves your artisan application."
+      );
       return;
     }
 
@@ -173,14 +171,11 @@ export function ArtisanHomeView({
   const unreadCount = notifications.filter((n) => n.timeGroup === "new").length;
 
   const handleApplyJob = (job: ArtisanJobRequest) => {
-    if (isAuthenticated && !isArtisanVerified) {
+    if (isApprovalLocked) {
       setSelectedJob(null);
-      showIsland({
-        title: "Verification Required",
-        subtitle: "Admin approval is required before applying to customer jobs",
-        tone: "warning",
-      });
-      router.push("/artisan-status" as any);
+      openPendingApprovalModal(
+        "You cannot apply for jobs until an admin approves your artisan application."
+      );
       return;
     }
     applyToJobLead(job.id, job.title, job.budgetNumeric, job.client.name);
@@ -272,13 +267,13 @@ export function ArtisanHomeView({
       </View>
 
       {/* Live KYC Verification Banner for Authenticated Artisans */}
-      {isAuthenticated && artisanProfile && artisanProfile.kycStatus !== "verified" ? (
+      {isApprovalLocked ? (
         <GlossyCard
           variant="white"
           borderRadius={20}
           style={{ marginBottom: 12 }}
           contentStyle={{ padding: 14 }}
-          onPress={() => router.push("/artisan-status" as any)}
+          onPress={() => openPendingApprovalModal()}
         >
           <View className="flex-row items-center">
             <View
@@ -287,7 +282,8 @@ export function ArtisanHomeView({
                 height: 36,
                 borderRadius: 18,
                 backgroundColor:
-                  artisanProfile.kycStatus === "rejected"
+                  artisanProfile?.kycStatus === "rejected" ||
+                  artisanProfile?.kycStatus === "resubmission_required"
                     ? "#FEE2E2"
                     : "#EBF4FF",
                 alignItems: "center",
@@ -297,13 +293,15 @@ export function ArtisanHomeView({
             >
               <Ionicons
                 name={
-                  artisanProfile.kycStatus === "rejected"
+                  artisanProfile?.kycStatus === "rejected" ||
+                  artisanProfile?.kycStatus === "resubmission_required"
                     ? "alert-circle"
-                    : "shield-checkmark-outline"
+                    : "time-outline"
                 }
                 size={20}
                 color={
-                  artisanProfile.kycStatus === "rejected"
+                  artisanProfile?.kycStatus === "rejected" ||
+                  artisanProfile?.kycStatus === "resubmission_required"
                     ? "#DC2626"
                     : colors.brand.royal
                 }
@@ -317,9 +315,10 @@ export function ArtisanHomeView({
                   color: colors.brand.ink,
                 }}
               >
-                {artisanProfile.kycStatus === "rejected"
-                  ? "KYC Needs Attention"
-                  : "KYC Verification Pending"}
+                {artisanProfile?.kycStatus === "rejected" ||
+                artisanProfile?.kycStatus === "resubmission_required"
+                  ? "Application Needs Update"
+                  : "Pending Admin Approval"}
               </Text>
               <Text
                 style={{
@@ -329,10 +328,11 @@ export function ArtisanHomeView({
                 }}
                 numberOfLines={2}
               >
-                {artisanProfile.kycStatus === "rejected"
-                  ? artisanProfile.kycRejectionReason ||
-                    "Tap to re-submit your NIN and verification documents."
-                  : "Your profile is under review by Skilled4U Trust & Safety."}
+                {artisanProfile?.kycStatus === "rejected" ||
+                artisanProfile?.kycStatus === "resubmission_required"
+                  ? artisanProfile?.kycRejectionReason ||
+                    "Tap to update your verification documents."
+                  : "Admin is yet to approve your application. Jobs are locked until approved."}
               </Text>
             </View>
             <Ionicons
@@ -403,6 +403,20 @@ export function ArtisanHomeView({
         <Pressable
           onPress={() => {
             playMotionSound("tap");
+            router.push("/reviews" as any);
+          }}
+          style={styles.utilityChip}
+        >
+          <Ionicons name="star" size={13} color={colors.brand.royal} />
+          <Text style={styles.utilityChipText}>
+            {(artisanProfile?.rating ?? 5.0).toFixed(1)}★ (
+            {artisanProfile?.reviewsCount ?? 0})
+          </Text>
+        </Pressable>
+
+        <Pressable
+          onPress={() => {
+            playMotionSound("tap");
             setShowWithdrawModal(true);
           }}
           style={styles.utilityChip}
@@ -428,6 +442,74 @@ export function ArtisanHomeView({
         </Pressable>
       </ScrollView>
 
+      {isApprovalLocked ? (
+        /* ============================================================
+           LOCKED JOB BOARD PLACEHOLDER UNTIL ADMIN APPROVES
+           ============================================================ */
+        <GlossyCard
+          variant="white"
+          borderRadius={26}
+          style={{ marginTop: 4, marginBottom: 18 }}
+          contentStyle={{ padding: 20 }}
+        >
+          <View style={{ alignItems: "center", marginBottom: 14 }}>
+            <LinearGradient
+              colors={[...gradients.glossyBlue]}
+              style={{
+                width: 60,
+                height: 60,
+                borderRadius: 30,
+                alignItems: "center",
+                justifyContent: "center",
+                marginBottom: 12,
+                ...shadows.blueGlow,
+              }}
+            >
+              <Ionicons name="lock-closed" size={26} color="#FFFFFF" />
+            </LinearGradient>
+            <Text
+              style={{
+                fontFamily: "Poppins-Bold",
+                fontSize: 17,
+                color: colors.brand.ink,
+                textAlign: "center",
+              }}
+            >
+              Job Browsing Locked
+            </Text>
+            <Text
+              style={{
+                fontFamily: "Poppins-Regular",
+                fontSize: 13,
+                lineHeight: 20,
+                color: colors.brand.slate,
+                textAlign: "center",
+                marginTop: 4,
+              }}
+            >
+              Your artisan application has been submitted and is waiting for
+              admin approval. You cannot browse or apply for jobs until approved.
+            </Text>
+          </View>
+
+          <GlossyButton
+            title="View Approval Notice"
+            variant="blue"
+            size="md"
+            rightIcon="notifications-outline"
+            onPress={() => openPendingApprovalModal()}
+            style={{ marginBottom: 10 }}
+          />
+          <GlossyButton
+            title="Check Verification Checklist"
+            variant="whiteBlue"
+            size="sm"
+            rightIcon="chevron-forward"
+            onPress={() => router.push("/artisan-status" as any)}
+          />
+        </GlossyCard>
+      ) : (
+        <>
       {/* ============================================================
           2. NEXT JOB COUNTDOWN REMINDER CARD (Exact Match to Image 2 Left!)
          ============================================================ */}
@@ -751,7 +833,7 @@ export function ArtisanHomeView({
               </Text>
 
               <View className="flex-row flex-wrap gap-2 mt-3">
-                {["Urgent", "On-Site", "Escrow Protected"].map((tag) => (
+                {["Urgent", "On-Site", "Safe Pay"].map((tag) => (
                   <View key={tag} style={styles.latestTag}>
                     <Text style={styles.latestTagText}>{tag}</Text>
                   </View>
@@ -761,6 +843,8 @@ export function ArtisanHomeView({
           );
         })}
       </View>
+        </>
+      )}
 
       {/* MODALS */}
       <GlossyTopDrawer
@@ -832,6 +916,13 @@ export function ArtisanHomeView({
         isApplied={selectedJob ? appliedJobIds.includes(selectedJob.id) : false}
         onAcceptJob={handleApplyJob}
         onRequestCustomQuote={(job) => {
+          if (isApprovalLocked) {
+            setSelectedJob(null);
+            openPendingApprovalModal(
+              "You cannot submit quotes until an admin approves your artisan application."
+            );
+            return;
+          }
           setSelectedJob(null);
           setQuotingJob(job);
         }}

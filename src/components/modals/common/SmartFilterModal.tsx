@@ -70,7 +70,7 @@ export function SmartFilterModal({
       maxHeight="86%"
       footer={
         <View style={styles.footerRow}>
-          <View style={{ flex: 0.4 }}>
+          <View style={{ flex: 0.4, minWidth: 0 }}>
             <GlossyButton
               title="Reset"
               variant="whiteBlue"
@@ -82,7 +82,7 @@ export function SmartFilterModal({
               }}
             />
           </View>
-          <View style={{ flex: 0.6 }}>
+          <View style={{ flex: 0.6, minWidth: 0 }}>
             <GlossyButton
               title="Apply Filters"
               variant="blue"

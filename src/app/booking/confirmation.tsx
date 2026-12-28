@@ -116,7 +116,7 @@ export default function BookingConfirmationScreen() {
         <BookingStepHeader
           step={3}
           title="Booking Confirmed"
-          subtitle="Escrow active & pro assigned"
+          subtitle="Payment protected & pro assigned"
           showBack={false}
         />
       </View>
@@ -147,8 +147,8 @@ export default function BookingConfirmationScreen() {
               : "Appointment Locked In!"}
           </Text>
           <Text style={styles.heroSub}>
-            {draft.artisan.name} has been notified and your funds are protected
-            in Skilled4U Escrow.
+            {draft.artisan.name} has been notified and your payment is held
+            safely until the job is done.
           </Text>
         </View>
 
@@ -213,7 +213,7 @@ export default function BookingConfirmationScreen() {
               </View>
               <View style={styles.priceBadge}>
                 <Text style={styles.priceBadgeVal}>{totalDisplay}</Text>
-                <Text style={styles.priceBadgeSub}>Escrowed</Text>
+                <Text style={styles.priceBadgeSub}>Protected</Text>
               </View>
             </View>
 
@@ -248,8 +248,8 @@ export default function BookingConfirmationScreen() {
                   {draft.paymentMethod === "wallet"
                     ? "Skilled4U Wallet"
                     : draft.paymentMethod === "bank_transfer"
-                      ? "Bank Transfer Escrow"
-                      : "Card Escrow"}
+                      ? "Bank Transfer"
+                      : "Debit / Credit Card"}
                 </Text>
               </View>
             </View>

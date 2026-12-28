@@ -208,7 +208,7 @@ export default function BookingDetailsScreen() {
                       size={11}
                       color={colors.brand.royal}
                     />
-                    <Text style={styles.miniBluePillText}>Escrow Protected</Text>
+                    <Text style={styles.miniBluePillText}>Safe Pay Protected</Text>
                   </View>
                   <Text style={styles.rateTag}>{draft.artisan.hourlyRate}</Text>
                 </View>
@@ -435,7 +435,7 @@ export default function BookingDetailsScreen() {
         <View style={[styles.bottomDock, { paddingBottom: bottomSafePad }]}>
           <View style={styles.dockTopRow}>
             <View>
-              <Text style={styles.dockEyebrow}>Estimated Escrow Total</Text>
+              <Text style={styles.dockEyebrow}>Estimated Total</Text>
               <RollingNumber
                 value={`₦${pricing.totalAmount.toLocaleString()}`}
                 fontSize={22}
@@ -455,7 +455,7 @@ export default function BookingDetailsScreen() {
           </View>
 
           <GlossyButton
-            title="Review Booking & Escrow"
+            title="Review & Pay"
             variant="blue"
             size="lg"
             rightIcon="arrow-forward"

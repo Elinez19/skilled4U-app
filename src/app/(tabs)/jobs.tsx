@@ -29,6 +29,7 @@ import {
   DeckModeSwitcher,
   DeckViewMode,
   GlossyBackdrop,
+  GlossyButton,
   GlossyCard,
   InteractiveDeck,
   SlideConfirmStatus,
@@ -54,6 +55,8 @@ export default function BookingsScreen() {
   const {
     role,
     setRole,
+    isAuthenticated,
+    isArtisanVerified,
     artisans,
     bookings,
     isBookingsLoading,
@@ -64,7 +67,11 @@ export default function BookingsScreen() {
     updateBookingStatus,
     cancelBooking,
     refreshMarketplace,
+    openPendingApprovalModal,
   } = useMarketplace();
+
+  const isArtisanLocked =
+    isAuthenticated && role === "artisan" && !isArtisanVerified;
 
   const [refreshing, setRefreshing] = useState(false);
   const handleRefresh = useCallback(async () => {
@@ -128,7 +135,10 @@ export default function BookingsScreen() {
       subtitle: role === "artisan" ? b.clientName : b.artisanName,
       meta: role === "artisan" ? b.distance : b.address.split(",")[0],
       amountLabel: b.price,
-      statusLabel: b.status,
+      statusLabel:
+        role === "customer" && b.status === "Completed" && b.hasReview
+          ? `Rated ★ ${(b.reviewRating ?? 5).toFixed(1)}`
+          : b.status,
       progress:
         b.status === "Completed"
           ? 1
@@ -146,7 +156,9 @@ export default function BookingsScreen() {
             ? "Slide to view receipt"
             : "Slide to complete job"
           : b.status === "Completed"
-            ? "Slide to rate service"
+            ? b.hasReview
+              ? `Rated ★ ${(b.reviewRating ?? 5).toFixed(1)} · Edit review`
+              : "Slide to rate service"
             : "Slide to track live",
       tone: TONES[idx % TONES.length],
       avatar: role === "artisan" ? b.jobImage : b.avatar,
@@ -341,6 +353,10 @@ export default function BookingsScreen() {
                     styles.surfaceTabText,
                     { color: active ? "#FFFFFF" : colors.brand.ink },
                   ]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.8}
+                  maxFontSizeMultiplier={1.15}
                 >
                   {tab.label}
                 </Text>
@@ -373,6 +389,10 @@ export default function BookingsScreen() {
                     styles.statusPillLabel,
                     { color: isActive ? "#FFFFFF" : colors.brand.slate },
                   ]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.8}
+                  maxFontSizeMultiplier={1.15}
                 >
                   {tab}
                 </Text>
@@ -411,7 +431,29 @@ export default function BookingsScreen() {
           </GlossyCard>
         ) : null}
 
-        {isBookingsLoading && deckItems.length === 0 ? (
+        {isArtisanLocked ? (
+          <GlossyCard variant="white" contentStyle={styles.emptyCard}>
+            <LinearGradient
+              colors={[...gradients.glossyBlue]}
+              style={styles.emptyIconCircle}
+            >
+              <Ionicons name="lock-closed" size={26} color="#FFFFFF" />
+            </LinearGradient>
+            <Text style={styles.emptyTitle}>Pending Admin Approval</Text>
+            <Text style={styles.emptySub}>
+              Job bookings and applications will unlock here once an admin
+              approves your artisan application.
+            </Text>
+            <View style={{ width: "100%", marginTop: 16 }}>
+              <GlossyButton
+                title="View Approval Notice"
+                variant="blue"
+                size="md"
+                onPress={() => openPendingApprovalModal()}
+              />
+            </View>
+          </GlossyCard>
+        ) : isBookingsLoading && deckItems.length === 0 ? (
           <GlossyCard variant="white" contentStyle={styles.emptyCard}>
             <ActivityIndicator size="large" color={colors.brand.royal} />
             <Text style={[styles.emptySub, { marginTop: 12 }]}>
@@ -687,11 +729,21 @@ export default function BookingsScreen() {
           })
         }
         onChatArtisan={(name) => {
+          const targetBookingId = trackingData?.id;
+          const matched = bookings.find((b) => b.id === targetBookingId);
           setTrackingData(null);
           router.push({
             pathname: "/(tabs)/support",
-            params: { artisanName: name },
-          });
+            params: {
+              tab: "messages",
+              artisanName: name,
+              ...(matched?.isLiveApi
+                ? { chatBookingId: matched.id }
+                : matched?.artisanId
+                  ? { artisanId: matched.artisanId }
+                  : {}),
+            },
+          } as any);
         }}
       />
 
@@ -730,8 +782,15 @@ export default function BookingsScreen() {
           })
         }
         onChatClient={() => {
+          const target = selectedArtisanJob;
           setSelectedArtisanJob(null);
-          router.push("/(tabs)/support");
+          router.push({
+            pathname: "/(tabs)/support",
+            params: {
+              tab: "messages",
+              ...(target?.isLiveApi ? { chatBookingId: target.id } : {}),
+            },
+          } as any);
         }}
       />
 
@@ -748,7 +807,7 @@ export default function BookingsScreen() {
           setCelebrateTick((t) => t + 1);
           showIsland({
             title: "Job Completed!",
-            subtitle: "Escrow payment released",
+            subtitle: "Payment released",
             badgeText: completingArtisanJob?.price ?? "+₦15,000",
             tone: "reward",
           });
@@ -766,7 +825,7 @@ export default function BookingsScreen() {
           setCancellingBooking(null);
           showIsland({
             title: "Booking Cancelled",
-            subtitle: "Escrow refunded to wallet",
+            subtitle: "Payment refunded to wallet",
             tone: "warning",
           });
         }}
@@ -813,25 +872,31 @@ const styles = StyleSheet.create({
   },
   surfaceTab: {
     flex: 1,
+    minWidth: 0,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     paddingVertical: 8,
+    paddingHorizontal: 8,
     borderRadius: 999,
     overflow: "hidden",
   },
   surfaceTabText: {
+    flexShrink: 1,
     fontFamily: "Poppins-SemiBold",
     fontSize: 12,
-    marginLeft: 6,
+    marginLeft: 5,
+    includeFontPadding: false,
   },
   statusPill: {
     width: "31.5%",
     paddingVertical: 8,
+    paddingHorizontal: 6,
     borderRadius: 999,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1.5,
+    overflow: "hidden",
   },
   statusPillActive: {
     backgroundColor: colors.brand.royal,
@@ -845,6 +910,7 @@ const styles = StyleSheet.create({
   statusPillLabel: {
     fontFamily: "Poppins-SemiBold",
     fontSize: 12.5,
+    includeFontPadding: false,
   },
   scrollContent: {
     paddingHorizontal: 18,

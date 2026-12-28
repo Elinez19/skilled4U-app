@@ -1,4 +1,6 @@
 import { SafetyToolkitModal } from "@/components/modals";
+import { RatingSummaryCard } from "@/components/reviews/RatingSummaryCard";
+import { ReviewCard } from "@/components/reviews/ReviewCard";
 import {
   CelebrationBurst,
   GlossyBackdrop,
@@ -40,7 +42,7 @@ export default function ArtisanDetailScreen() {
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const { showIsland } = useDynamicIsland();
-  const { artisans, savedAddress } = useMarketplace();
+  const { role, artisans, bookings, savedAddress } = useMarketplace();
   const { startBooking } = useBookingFlow();
   const { isArtisanSaved, toggleSavedArtisan } = useSavedItems();
 
@@ -49,10 +51,37 @@ export default function ArtisanDetailScreen() {
     return pool.find((a) => a.id === id) ?? ARTISANS.find((a) => a.id === id) ?? pool[0];
   }, [artisans, id]);
 
+  const [starFilter, setStarFilter] = useState<number | null>(null);
+  const [reviewSort, setReviewSort] = useState<"newest" | "highest" | "lowest">("newest");
+
   const {
-    data: liveReviews,
+    data: reviewsBundle,
     isLoading: isReviewsLoading,
-  } = useArtisanReviews(artisan.id);
+  } = useArtisanReviews(artisan.id, {
+    rating: starFilter,
+    sort: reviewSort,
+  });
+
+  const liveReviews = reviewsBundle?.data;
+  const reviewSummary = reviewsBundle?.summary;
+  const displayReviewCount = reviewSummary?.totalReviews ?? artisan.reviews;
+  const displayRating =
+    reviewSummary && reviewSummary.totalReviews > 0
+      ? reviewSummary.averageRating
+      : artisan.rating;
+
+  const unreviewedBooking = useMemo(
+    () =>
+      role === "customer"
+        ? bookings.find(
+            (b) =>
+              b.artisanId === artisan.id &&
+              b.status === "Completed" &&
+              !b.hasReview
+          )
+        : undefined,
+    [artisan.id, bookings, role]
+  );
 
   const gallery = useMemo(
     () => [
@@ -75,7 +104,7 @@ export default function ArtisanDetailScreen() {
     { icon: "briefcase-outline" as const, label: "8+ Years" },
     {
       icon: "checkmark-done-outline" as const,
-      label: `${liveReviews?.length ?? artisan.reviews} Reviews`,
+      label: `${displayReviewCount} Reviews`,
     },
     { icon: "shield-checkmark-outline" as const, label: "Insured" },
     { icon: "construct-outline" as const, label: "Tools Ready" },
@@ -212,7 +241,15 @@ export default function ArtisanDetailScreen() {
                   label: `Message ${artisan.name.split(" ")[0]}`,
                   subtitle: "Direct in-app chat",
                   icon: "chatbubble-ellipses-outline",
-                  onPress: () => router.push("/(tabs)/support"),
+                  onPress: () =>
+                    router.push({
+                      pathname: "/(tabs)/support",
+                      params: {
+                        tab: "messages",
+                        artisanId: artisan.id,
+                        artisanName: artisan.name,
+                      },
+                    } as any),
                 },
                 {
                   id: "safety",
@@ -239,8 +276,8 @@ export default function ArtisanDetailScreen() {
               <Ionicons name="star" size={14} color={colors.brand.royal} />
               <Text style={styles.ratingBold}>
                 {" "}
-                {artisan.rating}{" "}
-                <Text style={styles.ratingMuted}>({artisan.reviews})</Text>
+                {displayRating.toFixed(1)}{" "}
+                <Text style={styles.ratingMuted}>({displayReviewCount})</Text>
               </Text>
             </View>
           </View>
@@ -327,7 +364,14 @@ export default function ArtisanDetailScreen() {
             <Pressable
               onPress={() => {
                 playMotionSound("tap");
-                router.push("/(tabs)/support");
+                router.push({
+                  pathname: "/(tabs)/support",
+                  params: {
+                    tab: "messages",
+                    artisanId: artisan.id,
+                    artisanName: artisan.name,
+                  },
+                } as any);
               }}
             >
               <Text style={styles.seeAllLink}>Message Pro</Text>
@@ -347,22 +391,122 @@ export default function ArtisanDetailScreen() {
           </View>
 
           {/* ============================================================
-              6. VERIFIED CLIENT REVIEWS (Live GET /v1/reviews)
+              6. VERIFIED CLIENT REVIEWS (Live GET /v1/reviews + Summary)
              ============================================================ */}
           <View className="flex-row items-center justify-between mt-6 mb-3">
             <View className="flex-row items-center">
               <Text style={styles.sectionHeading}>Verified Reviews</Text>
               <View style={styles.reviewCountPill}>
                 <Text style={styles.reviewCountText}>
-                  {liveReviews?.length ?? artisan.reviews}
+                  {displayReviewCount}
                 </Text>
               </View>
             </View>
-            <View className="flex-row items-center">
-              <Ionicons name="star" size={14} color={colors.brand.royal} />
-              <Text style={styles.ratingBold}> {artisan.rating}</Text>
-            </View>
+            <Pressable
+              onPress={() => {
+                triggerSelectionHaptic();
+                setReviewSort((prev) =>
+                  prev === "newest"
+                    ? "highest"
+                    : prev === "highest"
+                      ? "lowest"
+                      : "newest"
+                );
+              }}
+              style={styles.sortChip}
+            >
+              <Ionicons
+                name="swap-vertical"
+                size={12}
+                color={colors.brand.royal}
+              />
+              <Text style={styles.sortChipText}>
+                {reviewSort === "newest"
+                  ? "Newest"
+                  : reviewSort === "highest"
+                    ? "Highest"
+                    : "Lowest"}
+              </Text>
+            </Pressable>
           </View>
+
+          <RatingSummaryCard
+            summary={reviewSummary}
+            fallbackRating={artisan.rating}
+            fallbackCount={artisan.reviews}
+          />
+
+          {unreviewedBooking ? (
+            <Pressable
+              onPress={() => {
+                triggerLightHaptic();
+                router.push(
+                  `/booking/rate?bookingId=${encodeURIComponent(unreviewedBooking.id)}` as any
+                );
+              }}
+              style={styles.ratePromptBanner}
+            >
+              <View className="flex-row items-center flex-1 mr-2">
+                <View style={styles.ratePromptIcon}>
+                  <Ionicons name="star" size={16} color="#FFFFFF" />
+                </View>
+                <View className="flex-1 ml-2.5">
+                  <Text style={styles.ratePromptTitle}>
+                    Rate your recent {unreviewedBooking.service}
+                  </Text>
+                  <Text style={styles.ratePromptSub}>
+                    Share stars, photos &amp; feedback for {artisan.name}
+                  </Text>
+                </View>
+              </View>
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color={colors.brand.royal}
+              />
+            </Pressable>
+          ) : null}
+
+          {/* Star Filter Pills */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap: 7, paddingRight: 8 }}
+            style={{ marginBottom: 12 }}
+          >
+            {[null, 5, 4, 3, 2, 1].map((star) => {
+              const active = starFilter === star;
+              return (
+                <Pressable
+                  key={star === null ? "all" : `star-${star}`}
+                  onPress={() => {
+                    triggerSelectionHaptic();
+                    setStarFilter(star);
+                  }}
+                  style={[
+                    styles.starFilterPill,
+                    active && styles.starFilterPillActive,
+                  ]}
+                >
+                  {star !== null ? (
+                    <Ionicons
+                      name="star"
+                      size={11}
+                      color={active ? "#FFFFFF" : colors.brand.royal}
+                    />
+                  ) : null}
+                  <Text
+                    style={[
+                      styles.starFilterText,
+                      active && { color: "#FFFFFF" },
+                    ]}
+                  >
+                    {star === null ? "All" : `${star}★`}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
 
           {isReviewsLoading ? (
             <View style={styles.reviewEmptyCard}>
@@ -372,42 +516,7 @@ export default function ArtisanDetailScreen() {
           ) : liveReviews && liveReviews.length > 0 ? (
             <View style={{ gap: 10 }}>
               {liveReviews.map((rev) => (
-                <View key={rev.id} style={styles.reviewCard}>
-                  <View className="flex-row items-center justify-between mb-1.5">
-                    <View className="flex-row items-center flex-1 mr-2">
-                      <View style={styles.reviewAvatarCircle}>
-                        <Text style={styles.reviewAvatarInitial}>
-                          {(rev.clientName || "C").charAt(0).toUpperCase()}
-                        </Text>
-                      </View>
-                      <View className="flex-1 ml-2.5">
-                        <View className="flex-row items-center">
-                          <Text style={styles.reviewerName} numberOfLines={1}>
-                            {rev.clientName}
-                          </Text>
-                          <Ionicons
-                            name="checkmark-circle"
-                            size={13}
-                            color={colors.brand.royal}
-                            style={{ marginLeft: 4 }}
-                          />
-                        </View>
-                        <Text style={styles.reviewMeta} numberOfLines={1}>
-                          {rev.serviceTitle} • {rev.createdAt}
-                        </Text>
-                      </View>
-                    </View>
-
-                    <View style={styles.reviewStarBadge}>
-                      <Ionicons name="star" size={11} color="#FFFFFF" />
-                      <Text style={styles.reviewStarText}>
-                        {Number(rev.rating).toFixed(1)}
-                      </Text>
-                    </View>
-                  </View>
-
-                  <Text style={styles.reviewComment}>{rev.comment}</Text>
-                </View>
+                <ReviewCard key={rev.id} review={rev} />
               ))}
             </View>
           ) : (
@@ -417,9 +526,15 @@ export default function ArtisanDetailScreen() {
                 size={24}
                 color={colors.brand.royal}
               />
-              <Text style={styles.reviewEmptyTitle}>No verified reviews yet</Text>
+              <Text style={styles.reviewEmptyTitle}>
+                {starFilter !== null
+                  ? `No ${starFilter}-star reviews yet`
+                  : "No verified reviews yet"}
+              </Text>
               <Text style={styles.reviewEmptySub}>
-                Completed bookings reviewed by clients will appear here.
+                {starFilter !== null
+                  ? "Tap All to see every verified review for this artisan."
+                  : "Completed bookings reviewed by clients will appear here."}
               </Text>
             </View>
           )}
@@ -452,15 +567,15 @@ export default function ArtisanDetailScreen() {
             { paddingBottom: Math.max(insets.bottom, 12) },
           ]}
         >
-          <View>
+          <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={styles.bottomPriceEyebrow}>Starting Price</Text>
-            <Text style={styles.bottomPriceValue}>
+            <Text style={styles.bottomPriceValue} numberOfLines={1}>
               {artisan.hourlyRate}
               <Text style={styles.bottomPriceUnit}> / job</Text>
             </Text>
           </View>
 
-          <View style={{ width: 178 }}>
+          <View style={{ width: 170, flexShrink: 0 }}>
             <GlossyButton
               title="Book Now"
               variant="blue"
@@ -712,6 +827,70 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     color: colors.brand.royal,
   },
+  sortChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: "rgba(255,255,255,0.96)",
+    borderWidth: 1,
+    borderColor: colors.brand.iceBorder,
+  },
+  sortChipText: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 11.5,
+    color: colors.brand.royal,
+  },
+  ratePromptBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#EEF6FF",
+    borderRadius: 20,
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorderStrong,
+    padding: 13,
+    marginBottom: 12,
+  },
+  ratePromptIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    backgroundColor: colors.brand.royal,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  ratePromptTitle: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 13,
+    color: colors.brand.ink,
+  },
+  ratePromptSub: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 11.5,
+    color: colors.brand.slate,
+  },
+  starFilterPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 6.5,
+    borderRadius: 999,
+    backgroundColor: "rgba(255,255,255,0.96)",
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorder,
+  },
+  starFilterPillActive: {
+    backgroundColor: colors.brand.royal,
+    borderColor: colors.brand.royal,
+  },
+  starFilterText: {
+    fontFamily: "Poppins-SemiBold",
+    fontSize: 11.5,
+    color: colors.brand.ink,
+  },
   reviewCard: {
     backgroundColor: "rgba(255,255,255,0.96)",
     borderRadius: 20,
@@ -798,10 +977,11 @@ const styles = StyleSheet.create({
   bottomWaveContent: {
     flex: 1,
     flexDirection: "row",
-    alignItems: "flex-end",
+    alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 22,
-    paddingTop: 22,
+    gap: 12,
+    paddingHorizontal: 20,
+    paddingTop: 18,
   },
   bottomPriceEyebrow: {
     fontFamily: "Poppins-Regular",

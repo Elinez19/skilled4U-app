@@ -258,6 +258,10 @@ export default function SignInScreen() {
                       styles.roleTabText,
                       { color: active ? "#FFFFFF" : colors.brand.ink },
                     ]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.85}
+                    maxFontSizeMultiplier={1.15}
                   >
                     {r === "customer" ? "Client" : "Artisan"}
                   </Text>
@@ -422,17 +426,21 @@ const styles = StyleSheet.create({
   },
   roleTab: {
     flex: 1,
+    minWidth: 0,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     paddingVertical: 10,
+    paddingHorizontal: 10,
     borderRadius: 999,
     overflow: "hidden",
   },
   roleTabText: {
+    flexShrink: 1,
     fontFamily: "Poppins-SemiBold",
     fontSize: 13.5,
     marginLeft: 6,
+    includeFontPadding: false,
   },
   formCard: {
     backgroundColor: "rgba(255, 255, 255, 0.94)",

@@ -1,9 +1,10 @@
 import "../../global.css";
+import { ArtisanPendingApprovalModal } from "@/components/modals/artisan/ArtisanPendingApprovalModal";
 import { LiveAlertModal } from "@/components/modals/common/LiveAlertModal";
 import { GlossyBackdrop } from "@/components/motion/GlossyBackdrop";
 import { images } from "@/constants/images";
 import { colors, gradients, shadows } from "@/constants/theme";
-import { MarketplaceProvider } from "@/context/MarketplaceContext";
+import { MarketplaceProvider, useMarketplace } from "@/context/MarketplaceContext";
 import { BookingFlowProvider } from "@/context/BookingFlowContext";
 import { DynamicIslandProvider, useDynamicIsland } from "@/motion/DynamicIslandContext";
 import { initMotionSounds } from "@/motion/sounds";
@@ -14,6 +15,8 @@ import {
 } from "@/lib/queryClient";
 import { setUnauthorizedHandler } from "@/lib/apiClient";
 import {
+  hasArtisanSubmittedApplication,
+  isArtisanPendingApproval,
   isArtisanSessionVerified,
   resolvePostAuthRoute,
   useAuthSession,
@@ -55,8 +58,12 @@ function SessionGate() {
   const router = useRouter();
   const segments = useSegments();
   const { showIsland } = useDynamicIsland();
+  const { openPendingApprovalModal, closePendingApprovalModal } =
+    useMarketplace();
   const hasAutoRouted = useRef(false);
   const registeredPushUserId = useRef<string | null>(null);
+  const promptedPendingUserId = useRef<string | null>(null);
+  const wasPendingApproval = useRef(false);
   const { data: session, isLoading } = useAuthSession();
 
   // Register Expo push token once per authenticated user session
@@ -79,6 +86,8 @@ function SessionGate() {
       void queryClient.invalidateQueries({
         queryKey: queryKeys.notifications.all,
       });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.reviews.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.chat.all });
     };
 
     const handleNotificationResponse = (
@@ -158,13 +167,20 @@ function SessionGate() {
     };
   }, [router, showIsland]);
 
-  // Enforce Uber-style session & Artisan KYC Approval Gate across route transitions
+  // Enforce session routing & Pending Admin Approval job browsing gate
   useEffect(() => {
-    if (isLoading || !session?.user) return;
+    if (isLoading) return;
+
+    if (!session?.user) {
+      promptedPendingUserId.current = null;
+      wasPendingApproval.current = false;
+      return;
+    }
 
     const segs = segments as string[];
     const topSegment = segs[0] || "";
-    const onRootLauncher = segs.length === 0 || (segs.length === 1 && topSegment === "index");
+    const onRootLauncher =
+      segs.length === 0 || (segs.length === 1 && topSegment === "index");
     const targetRoute = resolvePostAuthRoute(session);
 
     if (onRootLauncher && !hasAutoRouted.current) {
@@ -173,15 +189,63 @@ function SessionGate() {
       return;
     }
 
-    // Strict Gate: Unverified artisans cannot enter live /(tabs) dispatch dashboard
-    if (
-      session.user.role === "artisan" &&
-      topSegment === "(tabs)" &&
-      !isArtisanSessionVerified(session)
-    ) {
-      router.replace(targetRoute as any);
+    if (session.user.role === "artisan") {
+      const submitted = hasArtisanSubmittedApplication(session);
+      const pending = isArtisanPendingApproval(session);
+      const verified = isArtisanSessionVerified(session);
+
+      // Celebrate live unlock if admin approves while signed in
+      if (verified && wasPendingApproval.current) {
+        wasPendingApproval.current = false;
+        closePendingApprovalModal();
+        showIsland({
+          title: "You're Approved!",
+          subtitle: "Job browsing & applications are now unlocked.",
+          tone: "success",
+        });
+      }
+
+      // Incomplete artisan who hasn't submitted KYC yet cannot enter /(tabs)
+      if (!submitted && topSegment === "(tabs)") {
+        router.replace(targetRoute as any);
+        return;
+      }
+
+      if (pending) {
+        wasPendingApproval.current = true;
+
+        // Block direct access to job browsing & job application routes
+        if (
+          topSegment === "available-jobs" ||
+          topSegment === "job-radar" ||
+          topSegment === "job"
+        ) {
+          router.replace("/(tabs)?role=artisan" as any);
+          openPendingApprovalModal(
+            "You cannot browse or apply for jobs until an admin approves your application."
+          );
+          return;
+        }
+
+        // Automatically show notification modal once per session upon entering /(tabs)
+        if (
+          topSegment === "(tabs)" &&
+          promptedPendingUserId.current !== session.user.id
+        ) {
+          promptedPendingUserId.current = session.user.id;
+          openPendingApprovalModal();
+        }
+      }
     }
-  }, [isLoading, router, segments, session]);
+  }, [
+    closePendingApprovalModal,
+    isLoading,
+    openPendingApprovalModal,
+    router,
+    segments,
+    session,
+    showIsland,
+  ]);
 
   return null;
 }
@@ -268,6 +332,18 @@ export default function RootLayout() {
                   name="available-jobs"
                   options={{ animation: "slide_from_right" }}
                 />
+                <Stack.Screen
+                  name="job-radar"
+                  options={{ animation: "slide_from_bottom" }}
+                />
+                <Stack.Screen
+                  name="reviews"
+                  options={{ animation: "slide_from_right" }}
+                />
+                <Stack.Screen
+                  name="chat/[id]"
+                  options={{ animation: "slide_from_right" }}
+                />
               </Stack>
 
               {showCustomSplash ? (
@@ -310,6 +386,7 @@ export default function RootLayout() {
               ) : null}
 
               <LiveAlertModal />
+              <ArtisanPendingApprovalModal />
               <Toast topOffset={56} />
             </View>
             </DynamicIslandProvider>

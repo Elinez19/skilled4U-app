@@ -45,7 +45,7 @@ const CUSTOMER_SLIDES = [
   {
     id: "track",
     title: "Track Live Arrival",
-    subtitle: "Real-time GPS & secure escrow.",
+    subtitle: "Real-time GPS & safe payments.",
     image: images.onboardingHeroVerified,
     cta: "Continue",
   },

@@ -73,7 +73,7 @@ export function GlossySplitDropdown({
               name={primaryIcon}
               size={15}
               color={isBlue ? "#FFFFFF" : colors.brand.royal}
-              style={{ marginRight: 6 }}
+              style={{ marginRight: 6, flexShrink: 0 }}
             />
           ) : null}
           <Text
@@ -82,6 +82,10 @@ export function GlossySplitDropdown({
               { color: isBlue ? "#FFFFFF" : colors.brand.royal },
             ]}
             numberOfLines={1}
+            ellipsizeMode="tail"
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
+            maxFontSizeMultiplier={1.15}
           >
             {primaryLabel}
           </Text>
@@ -303,6 +307,9 @@ const styles = StyleSheet.create({
   splitAnchor: {
     position: "relative",
     zIndex: 40,
+    maxWidth: "100%",
+    flexShrink: 1,
+    minWidth: 0,
   },
   splitPill: {
     flexDirection: "row",
@@ -310,7 +317,8 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     borderCurve: "continuous",
     overflow: "hidden",
-    height: 44,
+    minHeight: 44,
+    maxWidth: "100%",
     borderWidth: 1,
   },
   splitPillBlue: {
@@ -324,23 +332,32 @@ const styles = StyleSheet.create({
   splitPrimary: {
     flexDirection: "row",
     alignItems: "center",
-    paddingLeft: 16,
+    justifyContent: "center",
+    flexGrow: 1,
+    flexShrink: 1,
+    minWidth: 0,
+    paddingLeft: 14,
     paddingRight: 10,
-    height: "100%",
+    paddingVertical: 10,
   },
   splitPrimaryText: {
+    flexShrink: 1,
+    minWidth: 0,
     fontFamily: "Poppins-SemiBold",
     fontSize: 12.5,
+    includeFontPadding: false,
   },
   splitDivider: {
     width: 1,
     height: 20,
+    flexShrink: 0,
   },
   splitChevronBtn: {
     width: 38,
-    height: "100%",
+    minHeight: 44,
     alignItems: "center",
     justifyContent: "center",
+    flexShrink: 0,
   },
   popoverMenu: {
     position: "absolute",

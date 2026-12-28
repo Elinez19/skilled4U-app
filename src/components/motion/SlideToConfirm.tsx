@@ -235,16 +235,23 @@ export function SlideToConfirm({
 
       {/* Center prompt label */}
       <Animated.View pointerEvents="none" style={[styles.labelWrap, labelStyle]}>
-        <Text style={[styles.labelText, { color: textColor }]} numberOfLines={1}>
+        <Text
+          style={[styles.labelText, { color: textColor }]}
+          numberOfLines={1}
+          ellipsizeMode="tail"
+          adjustsFontSizeToFit
+          minimumFontScale={0.76}
+          maxFontSizeMultiplier={1.15}
+        >
           {displayText}
         </Text>
         {status === "idle" ? (
-          <Animated.View style={chevronStyle}>
+          <Animated.View style={[styles.chevronWrap, chevronStyle]}>
             <Ionicons
               name="chevron-forward"
               size={16}
               color={textColor}
-              style={{ marginLeft: 5 }}
+              style={{ marginLeft: 4 }}
             />
           </Animated.View>
         ) : null}
@@ -317,15 +324,23 @@ const styles = StyleSheet.create({
   },
   labelWrap: {
     position: "absolute",
-    left: THUMB_SIZE + 14,
-    right: 20,
+    left: THUMB_SIZE + 12,
+    right: 16,
+    minWidth: 0,
+    overflow: "hidden",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
   },
   labelText: {
+    flexShrink: 1,
+    minWidth: 0,
     fontFamily: "Poppins-SemiBold",
-    fontSize: 13.5,
+    fontSize: 13,
+    includeFontPadding: false,
+  },
+  chevronWrap: {
+    flexShrink: 0,
   },
   thumb: {
     width: THUMB_SIZE,

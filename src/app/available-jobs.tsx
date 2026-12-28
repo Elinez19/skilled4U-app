@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Image,
   Pressable,
@@ -35,7 +35,7 @@ const SORT_OPTIONS = [
   {
     id: "highest_pay",
     label: "Highest Budget First",
-    subtitle: "Best-paying escrow leads",
+    subtitle: "Best-paying verified leads",
     icon: "cash-outline" as const,
   },
   {
@@ -56,7 +56,24 @@ const TRADE_OPTIONS = [
 export default function AvailableJobsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { appliedJobIds } = useMarketplace();
+  const {
+    role,
+    isAuthenticated,
+    isArtisanVerified,
+    appliedJobIds,
+    openPendingApprovalModal,
+  } = useMarketplace();
+
+  const isApprovalLocked =
+    isAuthenticated && role === "artisan" && !isArtisanVerified;
+
+  useEffect(() => {
+    if (isApprovalLocked) {
+      openPendingApprovalModal(
+        "You cannot browse or apply for available jobs until an admin approves your application."
+      );
+    }
+  }, [isApprovalLocked, openPendingApprovalModal]);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState("nearest");
@@ -116,10 +133,48 @@ export default function AvailableJobsScreen() {
         </View>
 
         <View style={styles.countBadge}>
-          <Text style={styles.countText}>{filteredJobs.length}</Text>
+          <Text style={styles.countText}>
+            {isApprovalLocked ? "0" : filteredJobs.length}
+          </Text>
         </View>
       </View>
 
+      {isApprovalLocked ? (
+        <View style={{ flex: 1, justifyContent: "center", paddingHorizontal: 20 }}>
+          <GlossyCard
+            variant="white"
+            borderRadius={26}
+            contentStyle={styles.emptyBox}
+          >
+            <View style={styles.emptyIcon}>
+              <Ionicons
+                name="lock-closed"
+                size={28}
+                color={colors.brand.royal}
+              />
+            </View>
+            <Text style={styles.emptyTitle}>Pending Admin Approval</Text>
+            <Text style={styles.emptySub}>
+              Our admin team is yet to approve your artisan application. Browsing
+              and applying for jobs will unlock as soon as you&apos;re approved.
+            </Text>
+            <GlossyButton
+              title="View Approval Notice"
+              variant="blue"
+              size="md"
+              onPress={() => openPendingApprovalModal()}
+              style={{ marginTop: 16 }}
+            />
+            <GlossyButton
+              title="Back to Dashboard"
+              variant="whiteBlue"
+              size="sm"
+              onPress={() => router.replace("/(tabs)?role=artisan" as any)}
+              style={{ marginTop: 10 }}
+            />
+          </GlossyCard>
+        </View>
+      ) : (
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={[
@@ -256,7 +311,7 @@ export default function AvailableJobsScreen() {
                         size={12}
                         color={colors.brand.royal}
                       />
-                      <Text style={styles.escrowTagText}>Escrow Funded</Text>
+                      <Text style={styles.escrowTagText}>Payment Secured</Text>
                     </View>
 
                     <View
@@ -270,6 +325,8 @@ export default function AvailableJobsScreen() {
                           styles.applyPillText,
                           isApplied && { color: colors.brand.royal },
                         ]}
+                        numberOfLines={1}
+                        maxFontSizeMultiplier={1.15}
                       >
                         {isApplied ? "Applied ✓" : "View & Apply →"}
                       </Text>
@@ -281,6 +338,7 @@ export default function AvailableJobsScreen() {
           })
         )}
       </ScrollView>
+      )}
     </View>
   );
 }
