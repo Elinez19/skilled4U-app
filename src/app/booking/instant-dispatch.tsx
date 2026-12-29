@@ -29,7 +29,6 @@ import { AddressSelectionModal } from "../../components/modals";
 import {
   GlossyBackdrop,
   GlossyButton,
-  GlossyCheckbox,
   GlossyInput,
   GlossySegmentedControl,
   GlossySelectDropdown,
@@ -39,7 +38,11 @@ import { colors, gradients, shadows } from "../../constants/theme";
 import { useBookingFlow } from "../../context/BookingFlowContext";
 import { useMarketplace } from "../../context/MarketplaceContext";
 import { Artisan, ARTISANS } from "../../data/artisans";
-import { useMatchArtisansMutation } from "../../hooks/useBookings";
+import {
+  useDispatchWaveStatus,
+  useStartDispatchWaveMutation,
+} from "../../hooks/useBookings";
+import { formatLocalYmd } from "../../lib/mappers";
 import { useDynamicIsland } from "../../motion/DynamicIslandContext";
 import { triggerLightHaptic, triggerSelectionHaptic } from "../../motion/haptics";
 import { playMotionSound } from "../../motion/sounds";
@@ -96,7 +99,7 @@ export default function InstantDispatchScreen() {
     payBookingEscrow,
   } = useMarketplace();
   const { startBooking, setConfirmedBooking } = useBookingFlow();
-  const matchMutation = useMatchArtisansMutation();
+  const startWaveMutation = useStartDispatchWaveMutation();
 
   useEffect(() => {
     if (role === "artisan") {
@@ -112,10 +115,12 @@ export default function InstantDispatchScreen() {
     savedAddress || "12 Freedom Street, Wuse 2, Abuja"
   );
   const [landmark, setLandmark] = useState("");
-  const [prioritizeVerified, setPrioritizeVerified] = useState(true);
   const [showAddressPicker, setShowAddressPicker] = useState(false);
-  const [stage, setStage] = useState<"configure" | "matching" | "matched">(
-    "configure"
+  const [stage, setStage] = useState<
+    "configure" | "matching" | "offering" | "accepted" | "exhausted" | "matched"
+  >("configure");
+  const [activeWaveBookingId, setActiveWaveBookingId] = useState<string | null>(
+    null
   );
   const [isDispatching, setIsDispatching] = useState(false);
   const [liveMatchedArtisan, setLiveMatchedArtisan] = useState<Artisan | null>(
@@ -126,10 +131,38 @@ export default function InstantDispatchScreen() {
   const isDispatchingRef = useRef(false);
   const dispatchIdemRef = useRef(`bk_disp_${Date.now()}`);
 
+  const waveQuery = useDispatchWaveStatus(
+    activeWaveBookingId,
+    isAuthenticated && stage === "offering" && Boolean(activeWaveBookingId)
+  );
+  const waveData = waveQuery.data;
+
+  // React to live Uber-style offer cascade transitions (accepted or all exhausted)
+  useEffect(() => {
+    if (stage !== "offering" || !waveData) return;
+    const bk = waveData.booking;
+    if (bk.status === "accepted") {
+      setStage("accepted");
+      playMotionSound("pop");
+      showIsland({
+        title: `${bk.artisanName} Accepted!`,
+        subtitle: "Fund escrow now to dispatch your pro",
+        tone: "success",
+      });
+    } else if (bk.status === "expired" || bk.status === "cancelled") {
+      setStage("exhausted");
+      showIsland({
+        title: "No Pros Accepted in Time",
+        subtitle: "Post a job to invite quotes from nearby pros instead",
+        tone: "warning",
+      });
+    }
+  }, [showIsland, stage, waveData]);
+
   const radarPulse = useSharedValue(0);
 
   useEffect(() => {
-    if (stage === "matching" && !reducedMotion) {
+    if ((stage === "matching" || stage === "offering") && !reducedMotion) {
       radarPulse.set(
         withRepeat(
           withSequence(
@@ -195,53 +228,28 @@ export default function InstantDispatchScreen() {
 
     if (isAuthenticated) {
       try {
-        const candidates = await matchMutation.mutateAsync({
+        // Phase 2 Uber-style Pay-After-Accept Offer Cascade:
+        // Creates ranked offers (Pro #1 -> #2 -> #3...) and notifies Pro #1 first!
+        const waveRes = await startWaveMutation.mutateAsync({
           trade: activeService.label,
+          serviceTitle: `${activeService.label} Dispatch`,
+          description: landmark.trim() || undefined,
           mode: tier === "express" ? "express" : "scheduled",
+          address: dispatchAddress,
           latitude: mapCoords.lat,
           longitude: mapCoords.lon,
-          limit: 5,
+          timezoneOffsetMinutes: -new Date().getTimezoneOffset(),
+          idempotencyKey: dispatchIdemRef.current,
         });
 
-        if (!candidates || candidates.length === 0) {
-          setStage("configure");
-          const msg =
-            tier === "express"
-              ? `All verified ${activeService.label.toLowerCase()} pros are currently busy or offline. Try Standard mode or schedule a later slot.`
-              : `No available ${activeService.label.toLowerCase()} pros found right now.`;
-          setDispatchError(msg);
-          showIsland({
-            title: "No Free Pros Right Now",
-            subtitle: msg,
-            tone: "warning",
-          });
-          return;
-        }
-
-        const top = candidates[0];
-        const uiMatch =
-          artisans.find((a) => a.id === top.id) ?? {
-            ...activeService.artisan,
-            id: top.id,
-            name: top.name,
-            trade: top.trade,
-            rating: top.rating,
-            reviews: top.reviewsCount,
-            distance: top.distance,
-            categoryId: top.categoryId || "",
-            hourlyRate: top.hourlyRate,
-            isOnline: top.isOnline,
-            availabilityStatus: "available_now" as const,
-          };
-        setLiveMatchedArtisan(uiMatch);
-        setLiveEtaText(`${top.etaMinutes} mins`);
-        setStage("matched");
+        setActiveWaveBookingId(waveRes.booking.id);
+        setLiveEtaText(`${waveRes.wave.activeArtisan.etaMinutes} mins`);
+        setStage("offering");
         playMotionSound("pop");
         showIsland({
-          title: `${uiMatch.name} Matched!`,
-          subtitle: `${top.etaMinutes} mins ETA • ${top.distance} away`,
-          avatar: uiMatch.avatarSource,
-          tone: "success",
+          title: `Offering to ${waveRes.wave.activeArtisan.name}`,
+          subtitle: `Pro 1 of ${waveRes.wave.totalCandidates} • Auto-cascades if declined`,
+          tone: "info",
         });
         return;
       } catch (err) {
@@ -249,10 +257,10 @@ export default function InstantDispatchScreen() {
         const msg =
           err instanceof Error
             ? err.message
-            : "Could not scan available artisans. Please try again.";
+            : "Could not start dispatch wave. Try posting a job instead.";
         setDispatchError(msg);
         showIsland({
-          title: "Match Failed",
+          title: "No Free Pros Right Now",
           subtitle: msg,
           tone: "warning",
         });
@@ -282,11 +290,11 @@ export default function InstantDispatchScreen() {
     setDispatchError(null);
     try {
       const bookingMode = tier === "express" ? "express" : "scheduled";
-      startBooking(matchedArtisan, {
-        serviceTitle: `${activeService.label} Dispatch`,
-        mode: bookingMode,
-        address: dispatchAddress,
-        notes: landmark.trim(),
+      const standardStartAt = new Date(Date.now() + 30 * 60_000);
+      const standardTimeLabel = standardStartAt.toLocaleTimeString("en-US", {
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: true,
       });
 
       const created = await createBookingAsync({
@@ -298,11 +306,15 @@ export default function InstantDispatchScreen() {
         dateTime:
           tier === "express"
             ? `Today • Express (${liveEtaText || activeService.eta})`
-            : "Today • Standard (25m)",
+            : `Today • ${standardTimeLabel}`,
         bookingMode,
-        scheduledDate: new Date().toISOString().split("T")[0],
+        scheduledDate: formatLocalYmd(
+          tier === "express" ? new Date() : standardStartAt
+        ),
         scheduledTime:
-          tier === "express" ? "Express (Next 15 mins)" : "4:00 PM",
+          tier === "express" ? "Express (Next 15 mins)" : standardTimeLabel,
+        scheduledStartAt:
+          tier === "express" ? undefined : standardStartAt.toISOString(),
         idempotencyKey: dispatchIdemRef.current,
         expectedTotal: totalEstimate,
         priceNumeric: totalEstimate,
@@ -311,11 +323,22 @@ export default function InstantDispatchScreen() {
         paymentMethod: "card",
       });
 
+      let finalPaymentStatus = created.paymentStatus;
       if (isAuthenticated && created.isLiveApi) {
-        await payBookingEscrow(created.id, "card");
+        const payRes = await payBookingEscrow(created.id, "card");
+        finalPaymentStatus = payRes.isPaid ? "escrowed" : "unpaid";
       }
 
-      setConfirmedBooking(created);
+      startBooking(matchedArtisan, {
+        serviceTitle: `${activeService.label} Dispatch`,
+        mode: bookingMode,
+        address: dispatchAddress,
+        notes: landmark.trim(),
+      });
+      setConfirmedBooking({
+        ...created,
+        paymentStatus: finalPaymentStatus,
+      });
       router.replace("/booking/confirmation" as any);
     } catch (err) {
       isDispatchingRef.current = false;
@@ -477,9 +500,6 @@ export default function InstantDispatchScreen() {
                 onSelect={(val) => {
                   if (val === "pick") {
                     setShowAddressPicker(true);
-                  } else if (val === "office") {
-                    setAddressChoice("office");
-                    setDispatchAddress("Plot 44, Maitama Business District, Abuja");
                   } else {
                     setAddressChoice("primary");
                     setDispatchAddress(
@@ -493,12 +513,6 @@ export default function InstantDispatchScreen() {
                     label: "Current Saved Address",
                     subtitle: dispatchAddress,
                     icon: "home-outline",
-                  },
-                  {
-                    id: "office",
-                    label: "Office / Secondary",
-                    subtitle: "Plot 44, Maitama Business District, Abuja",
-                    icon: "business-outline",
                   },
                   {
                     id: "pick",
@@ -518,12 +532,33 @@ export default function InstantDispatchScreen() {
                 placeholder="e.g. Kitchen sink burst, white gate beside salon"
               />
 
-              <GlossyCheckbox
-                label="Prioritize top-rated NIN-verified pros only"
-                subtitle="4.8★+ background-checked specialists"
-                checked={prioritizeVerified}
-                onToggle={setPrioritizeVerified}
-              />
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 8,
+                  backgroundColor: colors.brand.iceTint,
+                  borderRadius: 16,
+                  paddingHorizontal: 13,
+                  paddingVertical: 10,
+                }}
+              >
+                <Ionicons
+                  name="shield-checkmark"
+                  size={16}
+                  color={colors.brand.royal}
+                />
+                <Text
+                  style={{
+                    flex: 1,
+                    fontFamily: "Poppins-Medium",
+                    fontSize: 12,
+                    color: colors.brand.ink,
+                  }}
+                >
+                  All matched pros are NIN-verified &amp; background-checked
+                </Text>
+              </View>
 
               {dispatchError ? (
                 <View
@@ -548,7 +583,7 @@ export default function InstantDispatchScreen() {
                 </View>
               ) : null}
             </Animated.View>
-          ) : stage === "matching" ? (
+          ) : stage === "matching" || stage === "offering" ? (
             <View style={styles.matchingStage}>
               <View style={styles.radarCenter}>
                 <Animated.View style={[styles.radarRing, pulseRingStyle]} />
@@ -564,11 +599,67 @@ export default function InstantDispatchScreen() {
                 </LinearGradient>
               </View>
               <Text style={styles.matchingTitle}>
-                Scanning verified {activeService.label.toLowerCase()} pros...
+                {stage === "offering"
+                  ? `Offering to ${waveData?.activeOffer?.artisan?.name || waveData?.booking?.artisanName || "nearby pro"}...`
+                  : `Scanning verified ${activeService.label.toLowerCase()} pros...`}
               </Text>
               <Text style={styles.matchingSub}>
-                Checking live GPS distance and artisan availability near{" "}
-                {dispatchAddress.split(",")[0]}
+                {stage === "offering"
+                  ? `Candidate ${waveData?.activeOffer?.candidateRank ?? 1} of ${waveData?.totalCandidates ?? 1} • Auto-cascades to the next pro if declined. You only pay after they accept.`
+                  : `Checking live GPS distance and artisan availability near ${dispatchAddress.split(",")[0]}`}
+              </Text>
+            </View>
+          ) : stage === "accepted" && waveData?.booking ? (
+            <Animated.View entering={FadeInDown.duration(280)}>
+              <View style={styles.matchedBadgeRow}>
+                <View style={styles.matchedPill}>
+                  <Ionicons name="checkmark-circle" size={14} color="#FFFFFF" />
+                  <Text style={styles.matchedPillText}>
+                    PRO ACCEPTED • PAY TO DISPATCH
+                  </Text>
+                </View>
+                <Text style={styles.matchedPrice}>
+                  ₦{waveData.booking.agreedAmount.toLocaleString()}
+                </Text>
+              </View>
+
+              <View style={styles.matchedCard}>
+                <Image
+                  source={
+                    artisans.find((a) => a.id === waveData.booking.artisanId)
+                      ?.avatarSource ?? matchedArtisan.avatarSource
+                  }
+                  style={styles.matchedAvatar}
+                  resizeMode="cover"
+                />
+                <View style={{ flex: 1, marginLeft: 14 }}>
+                  <Text style={styles.matchedName}>
+                    {waveData.booking.artisanName}
+                  </Text>
+                  <Text style={styles.matchedMeta}>
+                    {waveData.booking.serviceTitle} • Booking{" "}
+                    {waveData.booking.bookingCode}
+                  </Text>
+                  <Text style={styles.matchedEta}>
+                    Ready to depart as soon as escrow is funded (10 min window)
+                  </Text>
+                </View>
+              </View>
+            </Animated.View>
+          ) : stage === "exhausted" ? (
+            <View style={styles.matchingStage}>
+              <Ionicons
+                name="time-outline"
+                size={46}
+                color={colors.brand.royal}
+                style={{ marginBottom: 12 }}
+              />
+              <Text style={styles.matchingTitle}>
+                All Nearby Pros Are Busy
+              </Text>
+              <Text style={styles.matchingSub}>
+                No online pros could accept immediately. Post your job to invite
+                competitive quotes from verified artisans instead.
               </Text>
             </View>
           ) : (
@@ -607,11 +698,36 @@ export default function InstantDispatchScreen() {
                   </Text>
                   <Text style={styles.matchedEta}>
                     Arrives in{" "}
-                    {tier === "express" ? activeService.eta : "25 mins"} •{" "}
-                    {matchedArtisan.distance} away
+                    {tier === "express"
+                      ? liveEtaText || activeService.eta
+                      : "~30 mins"}{" "}
+                    • {matchedArtisan.distance} away
                   </Text>
                 </View>
               </View>
+
+              {dispatchError ? (
+                <View
+                  style={{
+                    marginBottom: 12,
+                    padding: 12,
+                    borderRadius: 16,
+                    backgroundColor: "#FEF2F2",
+                    borderWidth: 1,
+                    borderColor: "#FCA5A5",
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontFamily: "Poppins-Medium",
+                      fontSize: 12,
+                      color: "#B91C1C",
+                    }}
+                  >
+                    {dispatchError}
+                  </Text>
+                </View>
+              ) : null}
 
               <View style={styles.matchedSummaryBox}>
                 <View style={styles.matchedSummaryRow}>
@@ -643,14 +759,106 @@ export default function InstantDispatchScreen() {
         {stage !== "matching" ? (
           <View style={[styles.footerDock, { paddingBottom: bottomSafePad }]}>
             {stage === "configure" ? (
+              <View style={{ gap: 8 }}>
+                <GlossyButton
+                  title="Find Nearest Pro Now"
+                  rightBadge={`₦${totalEstimate.toLocaleString()}`}
+                  variant="blue"
+                  size="lg"
+                  rightIcon="flash"
+                  onPress={handleStartMatching}
+                />
+                <GlossyButton
+                  title="Or Post a Job for Custom Quotes"
+                  variant="whiteBlue"
+                  size="sm"
+                  onPress={() => router.push("/post-job" as any)}
+                />
+              </View>
+            ) : stage === "offering" ? (
               <GlossyButton
-                title="Find Nearest Pro Now"
-                rightBadge={`₦${totalEstimate.toLocaleString()}`}
+                title="View Pending Dispatch in Bookings"
+                variant="whiteBlue"
+                size="md"
+                onPress={() => router.replace("/(tabs)/jobs" as any)}
+              />
+            ) : stage === "accepted" && waveData?.booking ? (
+              <GlossyButton
+                title={`Fund Escrow & Dispatch • ₦${waveData.booking.agreedAmount.toLocaleString()}`}
                 variant="blue"
                 size="lg"
-                rightIcon="flash"
-                onPress={handleStartMatching}
+                loading={isDispatching}
+                leftIcon="shield-checkmark"
+                onPress={async () => {
+                  if (isDispatching) return;
+                  setIsDispatching(true);
+                  try {
+                    const payRes = await payBookingEscrow(
+                      waveData.booking.id,
+                      "card"
+                    );
+                    const artMatch =
+                      artisans.find((a) => a.id === waveData.booking.artisanId) ??
+                      matchedArtisan;
+                    startBooking(artMatch, {
+                      serviceTitle: waveData.booking.serviceTitle,
+                      mode: tier === "express" ? "express" : "scheduled",
+                      address: waveData.booking.address,
+                    });
+                    setConfirmedBooking({
+                      id: waveData.booking.id,
+                      bookingCode: waveData.booking.bookingCode,
+                      jobId: waveData.booking.id,
+                      artisanId: waveData.booking.artisanId,
+                      service: waveData.booking.serviceTitle,
+                      artisanName: waveData.booking.artisanName,
+                      artisanTrade: artMatch.trade,
+                      clientName: waveData.booking.clientName,
+                      dateTime: `${waveData.booking.scheduledDate} • ${waveData.booking.scheduledTime}`,
+                      price: `₦${waveData.booking.agreedAmount.toLocaleString()}`,
+                      priceNumeric: waveData.booking.agreedAmount,
+                      status: "Confirmed",
+                      paymentStatus: payRes.isPaid ? "escrowed" : "unpaid",
+                      avatar: artMatch.avatarSource,
+                      jobImage: artMatch.recentWork[0] ?? artMatch.avatarSource,
+                      address: waveData.booking.address,
+                      distance: artMatch.distance,
+                      etaMinutes: waveData.activeOffer?.etaMinutes ?? 15,
+                      securityPin: waveData.booking.handshakePin || "",
+                      tab: "Upcoming",
+                      isLiveApi: true,
+                    });
+                    router.replace("/booking/confirmation" as any);
+                  } catch (err) {
+                    setDispatchError(
+                      err instanceof Error
+                        ? err.message
+                        : "Could not launch payment checkout."
+                    );
+                  } finally {
+                    setIsDispatching(false);
+                  }
+                }}
               />
+            ) : stage === "exhausted" ? (
+              <View style={{ gap: 10 }}>
+                <GlossyButton
+                  title="Post a Job for Artisan Quotes"
+                  variant="blue"
+                  size="lg"
+                  rightIcon="arrow-forward"
+                  onPress={() => router.replace("/post-job" as any)}
+                />
+                <GlossyButton
+                  title="Try Another Trade"
+                  variant="whiteBlue"
+                  size="sm"
+                  onPress={() => {
+                    setActiveWaveBookingId(null);
+                    setStage("configure");
+                  }}
+                />
+              </View>
             ) : (
               <View style={{ gap: 10 }}>
                 <SlideToConfirm

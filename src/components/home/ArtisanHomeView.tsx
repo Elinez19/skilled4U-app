@@ -11,10 +11,17 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { images } from "../../constants/images";
 import { colors, gradients, shadows } from "../../constants/theme";
 import { AppNotification, useMarketplace } from "../../context/MarketplaceContext";
 import { ARTISAN_JOB_REQUESTS, ARTISANS, ArtisanJobRequest } from "../../data/artisans";
+import {
+  useArtisanOffers,
+  useRespondToOfferMutation,
+} from "../../hooks/useBookings";
+import { useJobPostings } from "../../hooks/useJobPostings";
 import { useSavedItems } from "../../hooks/useSavedItems";
+import { resolveMediaUrl } from "../../lib/apiClient";
 import { useDynamicIsland } from "../../motion/DynamicIslandContext";
 import { triggerLightHaptic, triggerSelectionHaptic } from "../../motion/haptics";
 import { playMotionSound } from "../../motion/sounds";
@@ -57,19 +64,60 @@ export function ArtisanHomeView({
     artisanProfile,
     artisanBalance,
     userAvatar,
+    coords,
     appliedJobIds,
     applyToJobLead,
+    bookings,
+    updateBookingStatusAsync,
     toggleArtisanOnline,
     isTogglingOnline,
     notifications,
     clearAllNotifications,
     dismissNotification,
     markNotificationRead,
-    activeBooking,
     openPendingApprovalModal,
   } = useMarketplace();
 
   const isApprovalLocked = isAuthenticated && !isArtisanVerified;
+  const artisanOffersQuery = useArtisanOffers(
+    isAuthenticated && !isApprovalLocked
+  );
+  const respondOfferMutation = useRespondToOfferMutation();
+  const livePostingsQuery = useJobPostings(
+    { lat: coords.lat, lon: coords.lon },
+    isAuthenticated && !isApprovalLocked
+  );
+  const activeDispatchOffers = artisanOffersQuery.data ?? [];
+
+  const upcomingBookings = useMemo(
+    () => bookings.filter((b) => b.tab === "Upcoming"),
+    [bookings]
+  );
+  const nextUpcomingBooking = upcomingBookings[0] ?? null;
+  const pendingLiveBookings = useMemo(
+    () =>
+      isAuthenticated
+        ? bookings.filter((b) => b.isLiveApi && b.status === "Pending")
+        : [],
+    [bookings, isAuthenticated]
+  );
+
+  const countdownDigits = useMemo(() => {
+    if (!nextUpcomingBooking?.scheduledStartAt) {
+      return { h1: "0", h2: "0", m1: "1", m2: "5" };
+    }
+    const diffMs = Math.max(
+      0,
+      new Date(nextUpcomingBooking.scheduledStartAt).getTime() - Date.now()
+    );
+    const totalMins = Math.floor(diffMs / 60_000);
+    const hours = Math.min(99, Math.floor(totalMins / 60));
+    const mins = totalMins % 60;
+    const hStr = String(hours).padStart(2, "0");
+    const mStr = String(mins).padStart(2, "0");
+    return { h1: hStr[0], h2: hStr[1], m1: mStr[0], m2: mStr[1] };
+  }, [nextUpcomingBooking?.scheduledStartAt]);
+
   const isArtisanOnline =
     isArtisanVerified && artisanProfile ? artisanProfile.isOnline : false;
 
@@ -146,8 +194,40 @@ export function ArtisanHomeView({
     [markNotificationRead, notifications]
   );
 
+  const sourceLeads: (ArtisanJobRequest & { isQuoted?: boolean })[] = useMemo(() => {
+    if (isAuthenticated && livePostingsQuery.data) {
+      return livePostingsQuery.data.map((jp) => {
+        const photoUrl = jp.photos?.[0] ? resolveMediaUrl(jp.photos[0]) : null;
+        return {
+          id: jp.id,
+          title: jp.title,
+          distance: jp.distance || "Nearby",
+          serviceType: jp.trade,
+          budget: `₦${jp.budgetMin.toLocaleString()}–₦${jp.budgetMax.toLocaleString()}`,
+          budgetNumeric: jp.budgetMax,
+          postedAgo: new Date(jp.createdAt).toLocaleDateString("en-US", {
+            month: "short",
+            day: "numeric",
+          }),
+          image: photoUrl ? { uri: photoUrl } : images.featuredSinkPipes,
+          detailImage: photoUrl ? { uri: photoUrl } : images.featuredSinkPipes,
+          description: jp.description,
+          client: {
+            name: jp.clientName,
+            rating: 4.9,
+            reviews: 1,
+            avatar: images.onboardingCleaner,
+          },
+          requirements: jp.requirements,
+          isQuoted: jp.hasSubmittedQuote,
+        };
+      });
+    }
+    return ARTISAN_JOB_REQUESTS;
+  }, [isAuthenticated, livePostingsQuery.data]);
+
   const filteredLeads = useMemo(() => {
-    return ARTISAN_JOB_REQUESTS.filter((job) => {
+    return sourceLeads.filter((job) => {
       const matchesSearch =
         !searchQuery.trim() ||
         job.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -160,7 +240,7 @@ export function ArtisanHomeView({
         leadFilter === "Scheduled";
       return matchesSearch && matchesTab;
     });
-  }, [leadFilter, searchQuery]);
+  }, [leadFilter, searchQuery, sourceLeads]);
 
   const unreadCount = notifications.filter((n) => n.timeGroup === "new").length;
 
@@ -407,29 +487,37 @@ export function ArtisanHomeView({
         <Pressable
           onPress={() => {
             playMotionSound("tap");
-            setShowWithdrawModal(true);
+            if (isAuthenticated) {
+              router.push("/(tabs)/market");
+            } else {
+              setShowWithdrawModal(true);
+            }
           }}
           style={styles.utilityChip}
         >
           <Ionicons name="cash-outline" size={13} color={colors.brand.royal} />
-          <Text style={styles.utilityChipText}>Withdraw</Text>
+          <Text style={styles.utilityChipText}>
+            {isAuthenticated ? "Payouts" : "Withdraw"}
+          </Text>
         </Pressable>
 
-        <Pressable
-          onPress={() => {
-            triggerSelectionHaptic();
-            playMotionSound("tick");
-            onSwitchRole("customer");
-          }}
-          style={styles.utilityChip}
-        >
-          <Ionicons
-            name="swap-horizontal"
-            size={13}
-            color={colors.brand.royal}
-          />
-          <Text style={styles.utilityChipText}>Client View</Text>
-        </Pressable>
+        {!isAuthenticated ? (
+          <Pressable
+            onPress={() => {
+              triggerSelectionHaptic();
+              playMotionSound("tick");
+              onSwitchRole("customer");
+            }}
+            style={styles.utilityChip}
+          >
+            <Ionicons
+              name="swap-horizontal"
+              size={13}
+              color={colors.brand.royal}
+            />
+            <Text style={styles.utilityChipText}>Client View</Text>
+          </Pressable>
+        ) : null}
       </ScrollView>
 
       {isApprovalLocked ? (
@@ -501,52 +589,222 @@ export function ArtisanHomeView({
       ) : (
         <>
       {/* ============================================================
-          2. NEXT JOB COUNTDOWN REMINDER CARD (Exact Match to Image 2 Left!)
+          2. NEXT JOB COUNTDOWN REMINDER CARD (Live Upcoming Booking)
          ============================================================ */}
-      <Pressable
-        onPress={() => {
-          playMotionSound("whoosh");
-          router.push(`/job/${activeBooking.jobId}` as any);
-        }}
-        style={styles.reminderCard}
-      >
-        <LinearGradient
-          colors={["#DCEBFF", "#EEF6FF", "#F8FBFF"]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={StyleSheet.absoluteFill}
-        />
-
-        <View className="flex-row items-center flex-1 mr-3">
+      {nextUpcomingBooking ? (
+        <Pressable
+          onPress={() => {
+            playMotionSound("whoosh");
+            router.push(`/job/${encodeURIComponent(nextUpcomingBooking.id)}` as any);
+          }}
+          style={styles.reminderCard}
+        >
           <LinearGradient
-            colors={[...gradients.glossyBlue]}
-            style={styles.reminderIconCircle}
-          >
-            <Ionicons name="alarm-outline" size={20} color="#FFFFFF" />
-          </LinearGradient>
-          <View className="flex-1">
-            <Text style={styles.reminderEyebrow}>Next Job Reminder</Text>
-            <Text style={styles.reminderTitle} numberOfLines={1}>
-              {activeBooking.service} • {activeBooking.dateTime}
-            </Text>
-          </View>
-        </View>
+            colors={["#DCEBFF", "#EEF6FF", "#F8FBFF"]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={StyleSheet.absoluteFill}
+          />
 
-        {/* Flip-Clock Style Glossy Digits (Image 2 Left) */}
-        <View className="flex-row items-center gap-1">
-          {["0", "1"].map((d, i) => (
-            <View key={`h-${i}`} style={styles.clockDigit}>
-              <Text style={styles.clockDigitText}>{d}</Text>
+          <View className="flex-row items-center flex-1 mr-3">
+            <LinearGradient
+              colors={[...gradients.glossyBlue]}
+              style={styles.reminderIconCircle}
+            >
+              <Ionicons name="alarm-outline" size={20} color="#FFFFFF" />
+            </LinearGradient>
+            <View className="flex-1">
+              <Text style={styles.reminderEyebrow}>
+                Next Job • {nextUpcomingBooking.status}
+              </Text>
+              <Text style={styles.reminderTitle} numberOfLines={1}>
+                {nextUpcomingBooking.service} • {nextUpcomingBooking.dateTime}
+              </Text>
             </View>
-          ))}
-          <Text style={styles.clockColon}>:</Text>
-          {["4", "5"].map((d, i) => (
-            <View key={`m-${i}`} style={styles.clockDigit}>
-              <Text style={styles.clockDigitText}>{d}</Text>
-            </View>
+          </View>
+
+          {/* Live Flip-Clock Countdown (HH:MM) */}
+          <View className="flex-row items-center gap-1">
+            {[countdownDigits.h1, countdownDigits.h2].map((d, i) => (
+              <View key={`h-${i}`} style={styles.clockDigit}>
+                <Text style={styles.clockDigitText}>{d}</Text>
+              </View>
+            ))}
+            <Text style={styles.clockColon}>:</Text>
+            {[countdownDigits.m1, countdownDigits.m2].map((d, i) => (
+              <View key={`m-${i}`} style={styles.clockDigit}>
+                <Text style={styles.clockDigitText}>{d}</Text>
+              </View>
+            ))}
+          </View>
+        </Pressable>
+      ) : null}
+
+      {/* ============================================================
+          2A. LIVE EXCLUSIVE DISPATCH OFFERS (Phase 2 Offer Cascade)
+         ============================================================ */}
+      {activeDispatchOffers.length > 0 ? (
+        <View style={{ marginBottom: 16 }}>
+          {activeDispatchOffers.map((offer) => (
+            <GlossyCard
+              key={offer.id}
+              variant="ice"
+              borderRadius={24}
+              style={{ marginBottom: 10, borderColor: colors.brand.royal }}
+              contentStyle={{ padding: 15 }}
+            >
+              <View className="flex-row items-center justify-between mb-1">
+                <Text
+                  style={{
+                    fontFamily: "Poppins-Bold",
+                    fontSize: 11,
+                    color: colors.brand.royal,
+                    letterSpacing: 0.6,
+                  }}
+                >
+                  INSTANT DISPATCH OFFER • {offer.distanceKm.toFixed(1)} km
+                </Text>
+                <Text style={styles.latestPrice}>
+                  ₦{(offer.booking?.agreedAmount ?? 0).toLocaleString()}
+                </Text>
+              </View>
+              <Text style={styles.latestTitle}>
+                {offer.booking?.serviceTitle || "Express Dispatch"}
+              </Text>
+              <Text style={styles.latestLoc} numberOfLines={2}>
+                {offer.booking?.clientName} • {offer.booking?.address}
+              </Text>
+              <View className="flex-row gap-2 mt-3">
+                <View style={{ flex: 1 }}>
+                  <GlossyButton
+                    title="Accept Now"
+                    variant="blue"
+                    size="sm"
+                    loading={respondOfferMutation.isPending}
+                    onPress={async () => {
+                      try {
+                        await respondOfferMutation.mutateAsync({
+                          offerId: offer.id,
+                          action: "accept",
+                        });
+                        setCelebrateTick((t) => t + 1);
+                        showIsland({
+                          title: "Dispatch Accepted!",
+                          subtitle: "Client notified to fund escrow now",
+                          tone: "reward",
+                        });
+                      } catch (err) {
+                        showIsland({
+                          title: "Offer Expired",
+                          subtitle:
+                            err instanceof Error
+                              ? err.message
+                              : "This offer was already reassigned.",
+                          tone: "warning",
+                        });
+                      }
+                    }}
+                  />
+                </View>
+                <View style={{ flex: 0.65 }}>
+                  <GlossyButton
+                    title="Pass"
+                    variant="whiteBlue"
+                    size="sm"
+                    onPress={async () => {
+                      await respondOfferMutation
+                        .mutateAsync({ offerId: offer.id, action: "decline" })
+                        .catch(() => {});
+                      showIsland({
+                        title: "Offer Passed",
+                        subtitle: "Cascaded to next available pro",
+                        tone: "info",
+                      });
+                    }}
+                  />
+                </View>
+              </View>
+            </GlossyCard>
           ))}
         </View>
-      </Pressable>
+      ) : null}
+
+      {/* ============================================================
+          2B. LIVE INCOMING BOOKING REQUESTS (Authenticated Artisans)
+         ============================================================ */}
+      {pendingLiveBookings.length > 0 ? (
+        <View style={{ marginBottom: 18 }}>
+          <View className="flex-row items-center justify-between mb-2.5">
+            <Text style={styles.sectionTitle}>
+              Incoming Requests ({pendingLiveBookings.length})
+            </Text>
+            <Pressable onPress={() => router.push("/(tabs)/jobs")}>
+              <Text style={styles.seeAllText}>Bookings »</Text>
+            </Pressable>
+          </View>
+          {pendingLiveBookings.slice(0, 3).map((bk) => (
+            <GlossyCard
+              key={bk.id}
+              variant="white"
+              borderRadius={22}
+              style={{ marginBottom: 10 }}
+              contentStyle={{ padding: 14 }}
+              onPress={() => router.push(`/job/${encodeURIComponent(bk.id)}` as any)}
+            >
+              <View className="flex-row items-center justify-between mb-2">
+                <View className="flex-1 mr-2">
+                  <Text style={styles.latestTitle} numberOfLines={1}>
+                    {bk.service}
+                  </Text>
+                  <Text style={styles.latestLoc} numberOfLines={1}>
+                    {bk.clientName} • {bk.dateTime}
+                  </Text>
+                </View>
+                <Text style={styles.latestPrice}>{bk.price}</Text>
+              </View>
+              <View className="flex-row gap-2 mt-1">
+                <View style={{ flex: 1 }}>
+                  <GlossyButton
+                    title="Accept Booking"
+                    variant="blue"
+                    size="sm"
+                    onPress={async () => {
+                      try {
+                        await updateBookingStatusAsync(bk.id, "Confirmed");
+                        setCelebrateTick((t) => t + 1);
+                        showIsland({
+                          title: "Booking Accepted!",
+                          subtitle: `${bk.service} confirmed for ${bk.clientName}`,
+                          tone: "reward",
+                        });
+                      } catch (err) {
+                        showIsland({
+                          title: "Accept Failed",
+                          subtitle:
+                            err instanceof Error
+                              ? err.message
+                              : "Could not accept booking.",
+                          tone: "warning",
+                        });
+                      }
+                    }}
+                  />
+                </View>
+                <View style={{ flex: 0.7 }}>
+                  <GlossyButton
+                    title="Details"
+                    variant="whiteBlue"
+                    size="sm"
+                    onPress={() =>
+                      router.push(`/job/${encodeURIComponent(bk.id)}` as any)
+                    }
+                  />
+                </View>
+              </View>
+            </GlossyCard>
+          ))}
+        </View>
+      ) : null}
 
       {/* ============================================================
           3. SEARCH BAR + HORIZONTAL FILTER PILLS (Image 2 Left)
@@ -919,20 +1177,22 @@ export function ArtisanHomeView({
         }}
       />
 
-      <WithdrawFundsModal
-        visible={showWithdrawModal}
-        availableBalance={artisanBalance}
-        onClose={() => setShowWithdrawModal(false)}
-        onSuccessWithdrawal={() => {
-          setShowWithdrawModal(false);
-          setCelebrateTick((t) => t + 1);
-          showIsland({
-            title: "Payout Initiated",
-            subtitle: "Sent to your linked bank",
-            tone: "reward",
-          });
-        }}
-      />
+      {!isAuthenticated ? (
+        <WithdrawFundsModal
+          visible={showWithdrawModal}
+          availableBalance={artisanBalance}
+          onClose={() => setShowWithdrawModal(false)}
+          onSuccessWithdrawal={() => {
+            setShowWithdrawModal(false);
+            setCelebrateTick((t) => t + 1);
+            showIsland({
+              title: "Payout Initiated",
+              subtitle: "Sent to your linked bank",
+              tone: "reward",
+            });
+          }}
+        />
+      ) : null}
     </View>
   );
 }

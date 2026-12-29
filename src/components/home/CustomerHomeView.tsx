@@ -17,6 +17,7 @@ import { useBookingFlow } from "../../context/BookingFlowContext";
 import { AppNotification, useMarketplace } from "../../context/MarketplaceContext";
 import { ARTISAN_JOB_REQUESTS, Artisan, ARTISANS } from "../../data/artisans";
 import { Category, CUSTOMER_ONBOARDING_SERVICES } from "../../data/categories";
+import { useJobPostings } from "../../hooks/useJobPostings";
 import { useSavedItems } from "../../hooks/useSavedItems";
 import { useDynamicIsland } from "../../motion/DynamicIslandContext";
 import { triggerLightHaptic, triggerSelectionHaptic } from "../../motion/haptics";
@@ -91,9 +92,10 @@ export function CustomerHomeView({
   const { showIsland } = useDynamicIsland();
   const { startBooking } = useBookingFlow();
   const {
+    isAuthenticated,
     categories,
     artisans,
-    activeBooking,
+    bookings,
     customerBalance,
     notifications,
     userAvatar,
@@ -101,6 +103,23 @@ export function CustomerHomeView({
     dismissNotification,
     markNotificationRead,
   } = useMarketplace();
+
+  const upcomingBooking = useMemo(
+    () => bookings.find((b) => b.tab === "Upcoming") ?? null,
+    [bookings]
+  );
+
+  const myPostingsQuery = useJobPostings(
+    { mine: true },
+    isAuthenticated
+  );
+  const myOpenPostings = useMemo(
+    () =>
+      (myPostingsQuery.data ?? []).filter(
+        (p) => p.status === "open" || p.status === "assigned"
+      ),
+    [myPostingsQuery.data]
+  );
   const {
     savedArtisanIds,
     isArtisanSaved,
@@ -175,12 +194,13 @@ export function CustomerHomeView({
     });
   }, [artisans, categories, filters.maxBudget, filters.minRating, searchQuery, selectedServiceFilter]);
 
-  const displayedArtisans =
-    filteredArtisans.length > 0
-      ? filteredArtisans
-      : artisans.length > 0
-        ? artisans
-        : ARTISANS;
+  const hasActiveFilter =
+    selectedServiceFilter !== "all" ||
+    searchQuery.trim().length > 0 ||
+    filters.maxBudget < DEFAULT_SMART_FILTERS.maxBudget ||
+    filters.minRating > DEFAULT_SMART_FILTERS.minRating;
+
+  const displayedArtisans = filteredArtisans;
   const unreadCount = notifications.filter((n) => n.timeGroup === "new").length;
 
   return (
@@ -295,29 +315,43 @@ export function CustomerHomeView({
           onPress={() => {
             triggerLightHaptic();
             playMotionSound("pop");
-            setShowUrgentModal(true);
+            router.push("/post-job" as any);
           }}
           style={styles.utilityChipUrgent}
         >
-          <Ionicons name="flash" size={13} color="#FFFFFF" />
-          <Text style={styles.utilityChipUrgentText}>24/7 Urgent</Text>
+          <Ionicons name="add-circle" size={13} color="#FFFFFF" />
+          <Text style={styles.utilityChipUrgentText}>Post a Job</Text>
         </Pressable>
 
         <Pressable
           onPress={() => {
-            triggerSelectionHaptic();
-            playMotionSound("tick");
-            onSwitchRole("artisan");
+            triggerLightHaptic();
+            playMotionSound("pop");
+            setShowUrgentModal(true);
           }}
           style={styles.utilityChip}
         >
-          <Ionicons
-            name="swap-horizontal"
-            size={13}
-            color={colors.brand.royal}
-          />
-          <Text style={styles.utilityChipText}>Artisan View</Text>
+          <Ionicons name="flash" size={13} color={colors.brand.royal} />
+          <Text style={styles.utilityChipText}>24/7 Urgent</Text>
         </Pressable>
+
+        {!isAuthenticated ? (
+          <Pressable
+            onPress={() => {
+              triggerSelectionHaptic();
+              playMotionSound("tick");
+              onSwitchRole("artisan");
+            }}
+            style={styles.utilityChip}
+          >
+            <Ionicons
+              name="swap-horizontal"
+              size={13}
+              color={colors.brand.royal}
+            />
+            <Text style={styles.utilityChipText}>Artisan View</Text>
+          </Pressable>
+        ) : null}
       </ScrollView>
 
       {/* ============================================================
@@ -325,49 +359,92 @@ export function CustomerHomeView({
           Glossy Deep-Blue Active-Visit Cap + Nested White Search & Categories Deck
          ============================================================ */}
       <View style={styles.commandCardShell}>
-        {/* Top Peek Glossy Blue Cap ("Active Booking / Recently Visited") */}
+        {/* Top Peek Glossy Blue Cap ("Active Booking" or "Quick Dispatch") */}
         <LinearGradient
           colors={["#0C3B9E", "#1664F6", "#1D78FF"]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={styles.commandTopCap}
         >
-          <View className="flex-row items-center justify-between">
-            <Pressable
-              onPress={() => {
-                triggerLightHaptic();
-                playMotionSound("whoosh");
-                router.push(`/job/${activeBooking.jobId}` as any);
-              }}
-              className="flex-row items-center flex-1 mr-2"
-            >
-              <Image
-                source={activeBooking.avatar}
-                style={styles.capMiniAvatar}
-                resizeMode="cover"
-              />
-              <View className="flex-1 ml-2.5">
-                <Text style={styles.capTitle} numberOfLines={1}>
-                  {activeBooking.artisanName}
-                </Text>
-                <Text style={styles.capSub} numberOfLines={1}>
-                  {activeBooking.service} • {activeBooking.etaMinutes}m away
-                </Text>
-              </View>
-            </Pressable>
+          {upcomingBooking ? (
+            <View className="flex-row items-center justify-between">
+              <Pressable
+                onPress={() => {
+                  triggerLightHaptic();
+                  playMotionSound("whoosh");
+                  router.push(
+                    `/job/${encodeURIComponent(upcomingBooking.id)}` as any
+                  );
+                }}
+                className="flex-row items-center flex-1 mr-2"
+              >
+                <Image
+                  source={upcomingBooking.avatar}
+                  style={styles.capMiniAvatar}
+                  resizeMode="cover"
+                />
+                <View className="flex-1 ml-2.5">
+                  <Text style={styles.capTitle} numberOfLines={1}>
+                    {upcomingBooking.artisanName}
+                  </Text>
+                  <Text style={styles.capSub} numberOfLines={1}>
+                    {upcomingBooking.service} • {upcomingBooking.status}
+                  </Text>
+                </View>
+              </Pressable>
 
-            <Pressable
-              onPress={() => {
-                triggerLightHaptic();
-                playMotionSound("tap");
-                router.push(`/booking-tracking/${activeBooking.artisanId}` as any);
-              }}
-              style={styles.capActionPill}
-            >
-              <Ionicons name="navigate" size={12} color="#FFFFFF" />
-              <Text style={styles.capActionText}>TRACK</Text>
-            </Pressable>
-          </View>
+              <Pressable
+                onPress={() => {
+                  triggerLightHaptic();
+                  playMotionSound("tap");
+                  router.push(
+                    `/booking-tracking/${encodeURIComponent(upcomingBooking.id)}` as any
+                  );
+                }}
+                style={styles.capActionPill}
+              >
+                <Ionicons name="navigate" size={12} color="#FFFFFF" />
+                <Text style={styles.capActionText}>TRACK</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <View className="flex-row items-center justify-between">
+              <View className="flex-row items-center flex-1 mr-2">
+                <View
+                  style={[
+                    styles.capMiniAvatar,
+                    {
+                      backgroundColor: "rgba(255,255,255,0.22)",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    },
+                  ]}
+                >
+                  <Ionicons name="flash" size={18} color="#FFFFFF" />
+                </View>
+                <View className="flex-1 ml-2.5">
+                  <Text style={styles.capTitle} numberOfLines={1}>
+                    Need a Verified Pro Now?
+                  </Text>
+                  <Text style={styles.capSub} numberOfLines={1}>
+                    Escrow-protected pros ready within minutes
+                  </Text>
+                </View>
+              </View>
+
+              <Pressable
+                onPress={() => {
+                  triggerLightHaptic();
+                  playMotionSound("tap");
+                  router.push("/booking/instant-dispatch" as any);
+                }}
+                style={styles.capActionPill}
+              >
+                <Ionicons name="flash" size={12} color="#FFFFFF" />
+                <Text style={styles.capActionText}>DISPATCH</Text>
+              </Pressable>
+            </View>
+          )}
 
           {/* Subtle Carousel Dots like Reference Image 1 */}
           <View className="flex-row items-center justify-center mt-2.5 gap-1.5">
@@ -501,6 +578,75 @@ export function CustomerHomeView({
       </View>
 
       {/* ============================================================
+          2B. MY POSTED JOBS & INCOMING QUOTES (Live Phase 3)
+         ============================================================ */}
+      {myOpenPostings.length > 0 ? (
+        <View style={{ marginBottom: 18 }}>
+          <View className="flex-row items-center justify-between mb-2.5">
+            <View className="flex-row items-center">
+              <Text style={styles.sectionTitle}>My Posted Jobs</Text>
+              <View style={styles.countBadge}>
+                <Text style={styles.countBadgeText}>{myOpenPostings.length}</Text>
+              </View>
+            </View>
+            <Pressable onPress={() => router.push("/post-job" as any)}>
+              <Text style={styles.seeAllText}>+ New Post</Text>
+            </Pressable>
+          </View>
+          {myOpenPostings.slice(0, 3).map((jp) => (
+            <GlossyCard
+              key={jp.id}
+              variant="white"
+              borderRadius={22}
+              style={{ marginBottom: 10 }}
+              contentStyle={{ padding: 14 }}
+              onPress={() =>
+                router.push(`/job/${encodeURIComponent(jp.id)}` as any)
+              }
+            >
+              <View className="flex-row items-center justify-between">
+                <View className="flex-1 mr-3">
+                  <Text style={styles.photoCardTitle} numberOfLines={1}>
+                    {jp.title}
+                  </Text>
+                  <Text style={styles.filterSummaryText} numberOfLines={1}>
+                    {jp.trade} • ₦{jp.budgetMin.toLocaleString()}–₦
+                    {jp.budgetMax.toLocaleString()}
+                  </Text>
+                </View>
+                <View
+                  style={{
+                    backgroundColor:
+                      jp.quotesCount > 0
+                        ? colors.brand.royal
+                        : colors.brand.iceTint,
+                    paddingHorizontal: 11,
+                    paddingVertical: 6,
+                    borderRadius: 999,
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontFamily: "Poppins-SemiBold",
+                      fontSize: 11,
+                      color:
+                        jp.quotesCount > 0 ? "#FFFFFF" : colors.brand.royal,
+                    }}
+                  >
+                    {jp.status === "assigned"
+                      ? "Assigned ✓"
+                      : jp.quotesCount > 0
+                        ? `${jp.quotesCount} Quote${jp.quotesCount === 1 ? "" : "s"} →`
+                        : "Open • 0 Quotes"}
+                  </Text>
+                </View>
+              </View>
+            </GlossyCard>
+          ))}
+        </View>
+      ) : null}
+
+      {/* ============================================================
           3. SAVED & NEARBY ARTISANS — FULL-BLEED PHOTO CARDS (Image 1 Left)
          ============================================================ */}
       <View className="flex-row items-center justify-between mb-1">
@@ -544,13 +690,75 @@ export function CustomerHomeView({
         />
       </Pressable>
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.photoCarousel}
-        style={{ marginBottom: 22 }}
-      >
-        {displayedArtisans.map((artisan) => {
+      {displayedArtisans.length === 0 ? (
+        <GlossyCard
+          variant="white"
+          borderRadius={24}
+          style={{ marginBottom: 22 }}
+          contentStyle={{ padding: 20, alignItems: "center" }}
+        >
+          <Ionicons
+            name="search-outline"
+            size={28}
+            color={colors.brand.royal}
+          />
+          <Text
+            style={{
+              fontFamily: "Poppins-Bold",
+              fontSize: 15,
+              color: colors.brand.ink,
+              marginTop: 8,
+            }}
+          >
+            No matching artisans found
+          </Text>
+          <Text
+            style={{
+              fontFamily: "Poppins-Regular",
+              fontSize: 12.5,
+              color: colors.brand.slate,
+              textAlign: "center",
+              marginTop: 3,
+              marginBottom: hasActiveFilter ? 12 : 0,
+            }}
+          >
+            Try clearing your search or adjusting budget and rating filters.
+          </Text>
+          {hasActiveFilter ? (
+            <Pressable
+              onPress={() => {
+                triggerSelectionHaptic();
+                setSelectedServiceFilter("all");
+                setSearchQuery("");
+                setFilters(DEFAULT_SMART_FILTERS);
+              }}
+              style={{
+                backgroundColor: colors.brand.royal,
+                paddingHorizontal: 16,
+                paddingVertical: 8,
+                borderRadius: 999,
+              }}
+            >
+              <Text
+                style={{
+                  fontFamily: "Poppins-SemiBold",
+                  fontSize: 12,
+                  color: "#FFFFFF",
+                }}
+              >
+                Reset Filters
+              </Text>
+            </Pressable>
+          ) : null}
+        </GlossyCard>
+      ) : (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.photoCarousel}
+          style={{ marginBottom: 22 }}
+        >
+          {displayedArtisans.map((artisan) => {
           const saved = isArtisanSaved(artisan.id);
           return (
             <Pressable
@@ -662,8 +870,9 @@ export function CustomerHomeView({
               </LinearGradient>
             </Pressable>
           );
-        })}
-      </ScrollView>
+          })}
+        </ScrollView>
+      )}
 
       {/* ============================================================
           4. RECOMMENDED SERVICES — GLOSSY AZURE GRADIENT CAROUSEL (Image 2 Left)

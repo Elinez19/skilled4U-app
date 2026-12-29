@@ -88,6 +88,13 @@ function SessionGate() {
       });
       void queryClient.invalidateQueries({ queryKey: queryKeys.reviews.all });
       void queryClient.invalidateQueries({ queryKey: queryKeys.chat.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.bookings.all });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.bookings.offers(),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.jobPostings.all,
+      });
     };
 
     const handleNotificationResponse = (
@@ -334,6 +341,10 @@ export default function RootLayout() {
                 />
                 <Stack.Screen
                   name="job-radar"
+                  options={{ animation: "slide_from_bottom" }}
+                />
+                <Stack.Screen
+                  name="post-job"
                   options={{ animation: "slide_from_bottom" }}
                 />
                 <Stack.Screen

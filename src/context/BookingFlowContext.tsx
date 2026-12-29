@@ -1,6 +1,14 @@
 import * as Crypto from "expo-crypto";
-import React, { createContext, useCallback, useContext, useMemo, useState } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { Artisan, ARTISANS } from "../data/artisans";
+import { formatLocalYmd } from "../lib/mappers";
 import { LiveBooking, useMarketplace } from "./MarketplaceContext";
 
 export type BookingMode = "express" | "scheduled";
@@ -13,6 +21,7 @@ export interface BookingPricingBreakdown {
   expressFee: number;
   materialsAllowance: number;
   promoDiscount: number;
+  promoIneligibleReason: string | null;
   totalAmount: number;
 }
 
@@ -53,6 +62,14 @@ export const BOOKING_PROMO_DISCOUNTS: Record<string, number> = {
   SKILLED25: 3000,
 };
 
+export const BOOKING_PROMO_MIN_SUBTOTALS: Record<string, number> = {
+  NONE: 0,
+  FIRSTFIX20: 8000,
+  WEEKEND10: 8000,
+  LOYALTY5K: 15000,
+  SKILLED25: 10000,
+};
+
 function createIdempotencyKey(): string {
   try {
     return `bk_idem_${Crypto.randomUUID()}`;
@@ -63,11 +80,8 @@ function createIdempotencyKey(): string {
 
 function getTodayDefaults() {
   const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
   return {
-    iso: `${y}-${m}-${d}`,
+    iso: formatLocalYmd(now),
     label: now.toLocaleDateString("en-US", {
       weekday: "short",
       day: "numeric",
@@ -79,6 +93,7 @@ function getTodayDefaults() {
 function buildInitialDraft(
   artisan: Artisan,
   defaultAddress: string,
+  defaultPhone?: string | null,
   opts?: StartBookingOptions
 ): BookingDraft {
   const today = getTodayDefaults();
@@ -98,7 +113,7 @@ function buildInitialDraft(
     propertyType: "residence",
     address: opts?.address || defaultAddress || "12 Freedom Street, Wuse 2, Abuja",
     accessNote: "",
-    contactPhone: "+234 809 442 1820",
+    contactPhone: defaultPhone?.trim() || "",
     notes: opts?.notes || "",
     bringMaterials: false,
     notifyBeforeArrival: true,
@@ -127,22 +142,31 @@ export function BookingFlowProvider({
 }: {
   children: React.ReactNode;
 }) {
-  const { artisans, savedAddress } = useMarketplace();
+  const { artisans, authUser, savedAddress } = useMarketplace();
   const fallbackArtisan = artisans[0] ?? ARTISANS[0];
 
   const [draft, setDraft] = useState<BookingDraft>(() =>
-    buildInitialDraft(fallbackArtisan, savedAddress)
+    buildInitialDraft(fallbackArtisan, savedAddress, authUser?.phone)
   );
   const [confirmedBooking, setConfirmedBooking] = useState<LiveBooking | null>(
     null
   );
 
+  // Hydrate contactPhone from authenticated user once session loads if still blank
+  useEffect(() => {
+    if (authUser?.phone && !draft.contactPhone) {
+      setDraft((prev) =>
+        prev.contactPhone ? prev : { ...prev, contactPhone: authUser.phone || "" }
+      );
+    }
+  }, [authUser?.phone, draft.contactPhone]);
+
   const startBooking = useCallback(
     (artisan: Artisan, opts?: StartBookingOptions) => {
       setConfirmedBooking(null);
-      setDraft(buildInitialDraft(artisan, savedAddress, opts));
+      setDraft(buildInitialDraft(artisan, savedAddress, authUser?.phone, opts));
     },
-    [savedAddress]
+    [authUser?.phone, savedAddress]
   );
 
   const updateDraft = useCallback((patch: Partial<BookingDraft>) => {
@@ -171,8 +195,8 @@ export function BookingFlowProvider({
 
   const resetBooking = useCallback(() => {
     setConfirmedBooking(null);
-    setDraft(buildInitialDraft(fallbackArtisan, savedAddress));
-  }, [fallbackArtisan, savedAddress]);
+    setDraft(buildInitialDraft(fallbackArtisan, savedAddress, authUser?.phone));
+  }, [authUser?.phone, fallbackArtisan, savedAddress]);
 
   const pricing = useMemo<BookingPricingBreakdown>(() => {
     const rawBase =
@@ -181,18 +205,23 @@ export function BookingFlowProvider({
     const diagnosticFee = 1500;
     const expressFee = draft.mode === "express" ? 2000 : 0;
     const materialsAllowance = draft.bringMaterials ? 3500 : 0;
-    const promoDiscount =
-      BOOKING_PROMO_DISCOUNTS[draft.promoCode.toUpperCase()] ?? 0;
+    const subtotal = baseLabor + diagnosticFee + expressFee + materialsAllowance;
+
+    const normalizedPromo = draft.promoCode.trim().toUpperCase();
+    const rawPromoDiscount = BOOKING_PROMO_DISCOUNTS[normalizedPromo] ?? 0;
+    const minSubtotal = BOOKING_PROMO_MIN_SUBTOTALS[normalizedPromo] ?? 0;
+    const promoEligible =
+      normalizedPromo === "NONE" ||
+      normalizedPromo === "" ||
+      subtotal >= minSubtotal;
+    const promoDiscount = promoEligible ? rawPromoDiscount : 0;
+    const promoIneligibleReason =
+      !promoEligible && rawPromoDiscount > 0
+        ? `${normalizedPromo} requires a minimum subtotal of ₦${minSubtotal.toLocaleString()}.`
+        : null;
 
     // Matches server-authoritative computeAuthoritativeBookingPrice()
-    const totalAmount = Math.max(
-      5000,
-      baseLabor +
-        diagnosticFee +
-        expressFee +
-        materialsAllowance -
-        promoDiscount
-    );
+    const totalAmount = Math.max(5000, subtotal - promoDiscount);
     // 10% platform commission included in total (no hidden customer surcharge)
     const platformFee = Math.round(totalAmount * 0.1);
 
@@ -203,6 +232,7 @@ export function BookingFlowProvider({
       expressFee,
       materialsAllowance,
       promoDiscount,
+      promoIneligibleReason,
       totalAmount,
     };
   }, [

@@ -4,7 +4,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { colors } from "../../../constants/theme";
 import { GlossyButton } from "../../motion/GlossyButton";
 import { GlossySelectDropdown } from "../../motion/GlossyDropdownAction";
-import { GlossyCheckbox, GlossyInput } from "../../motion/GlossyFormControls";
+import { GlossyInput } from "../../motion/GlossyFormControls";
 import { BaseBottomSheet } from "../common/BaseBottomSheet";
 
 interface CancelBookingModalProps {
@@ -24,7 +24,7 @@ const CANCEL_REASONS = [
   {
     id: "Found alternative",
     label: "Issue already resolved",
-    subtitle: "Full payment refund to wallet",
+    subtitle: "Full escrow refund to original method",
     icon: "checkmark-done-outline" as const,
   },
   {
@@ -49,7 +49,6 @@ export function CancelBookingModal({
 }: CancelBookingModalProps) {
   const [reason, setReason] = useState(CANCEL_REASONS[0].id);
   const [note, setNote] = useState("");
-  const [refundToWallet, setRefundToWallet] = useState(true);
 
   return (
     <BaseBottomSheet
@@ -88,8 +87,8 @@ export function CancelBookingModal({
           />
         </View>
         <Text style={styles.noticeText}>
-          Cancelling before work starts refunds 100% of your payment directly
-          to your Skilled4U Wallet.
+          Cancelling before work starts initiates a full refund of any held
+          escrow funds back to your original payment method via Bachs.io.
         </Text>
       </View>
 
@@ -108,13 +107,6 @@ export function CancelBookingModal({
         placeholder="Share any helpful context for the artisan..."
         multiline
         numberOfLines={3}
-      />
-
-      <GlossyCheckbox
-        label="Refund payment instantly to my Skilled4U Wallet"
-        subtitle="Available immediately for your next booking"
-        checked={refundToWallet}
-        onToggle={setRefundToWallet}
       />
     </BaseBottomSheet>
   );

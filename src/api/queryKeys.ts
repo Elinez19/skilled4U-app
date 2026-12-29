@@ -19,6 +19,16 @@ export const queryKeys = {
   },
   bookings: {
     all: ["bookings"] as const,
+    offers: () => ["bookings", "offers"] as const,
+    wave: (bookingId: string) => ["bookings", "wave", bookingId] as const,
+    adjustments: (bookingId: string) =>
+      ["bookings", "adjustments", bookingId] as const,
+  },
+  jobPostings: {
+    all: ["job-postings"] as const,
+    list: (params?: { mine?: boolean; trade?: string }) =>
+      ["job-postings", "list", params ?? {}] as const,
+    detail: (id: string) => ["job-postings", "detail", id] as const,
   },
   payments: {
     all: ["payments"] as const,

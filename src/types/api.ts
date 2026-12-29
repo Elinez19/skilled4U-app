@@ -500,3 +500,141 @@ export interface ApiChatMessagesResponse {
   conversation: ApiChatConversation | null;
   counterpartyLastReadAt: string | null;
 }
+
+// ============================================================
+// Phase 2 & 3: Job Postings, Quotes, Offer Cascade & Adjustments
+// ============================================================
+
+export type JobPostingUrgency = "urgent" | "standard" | "flexible";
+export type JobPostingStatus = "open" | "assigned" | "cancelled" | "expired";
+export type JobQuoteStatus = "pending" | "accepted" | "rejected" | "withdrawn";
+export type BookingOfferStatus =
+  | "queued"
+  | "offered"
+  | "accepted"
+  | "declined"
+  | "expired"
+  | "superseded";
+export type BookingAdjustmentStatus =
+  | "pending"
+  | "approved"
+  | "rejected"
+  | "paid";
+
+export interface ApiJobQuote {
+  id: string;
+  jobPostingId: string;
+  artisanId: string;
+  artisanName: string;
+  artisanTrade: string;
+  artisanAvatar: string | null;
+  artisanRating: number;
+  laborFee: number;
+  materialsFee: number;
+  totalAmount: number;
+  estimatedDuration: string;
+  warrantyDays: number;
+  note: string;
+  status: JobQuoteStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ApiJobPosting {
+  id: string;
+  clientId: string;
+  clientName: string;
+  clientEmail: string;
+  clientPhone: string;
+  categoryId: string | null;
+  trade: string;
+  title: string;
+  description: string;
+  requirements: string[];
+  photos: string[];
+  address: string;
+  city: string;
+  latitude: number;
+  longitude: number;
+  preferredDate: string | null;
+  preferredTime: string | null;
+  urgency: JobPostingUrgency;
+  budgetMin: number;
+  budgetMax: number;
+  status: JobPostingStatus;
+  acceptedQuoteId: string | null;
+  bookingId: string | null;
+  expiresAt: string;
+  createdAt: string;
+  updatedAt: string;
+  distanceKm: number;
+  distance: string;
+  quotesCount: number;
+  hasSubmittedQuote: boolean;
+  myQuote: ApiJobQuote | null;
+  quotes: ApiJobQuote[];
+}
+
+export interface ApiBookingOffer {
+  id: string;
+  bookingId: string;
+  artisanId: string;
+  candidateRank: number;
+  distanceKm: number;
+  etaMinutes: number;
+  status: BookingOfferStatus;
+  offeredAt: string | null;
+  expiresAt: string | null;
+  respondedAt: string | null;
+  createdAt: string;
+  booking?: ApiBooking;
+  artisan?: {
+    id: string;
+    name: string;
+    trade: string;
+    rating: number;
+    profileImage: string;
+    hourlyRate: string;
+  } | null;
+}
+
+export interface ApiDispatchWaveResponse {
+  booking: ApiBooking;
+  wave: {
+    totalCandidates: number;
+    activeCandidateRank: number;
+    activeArtisan: {
+      id: string;
+      name: string;
+      trade: string;
+      rating: number;
+      distance: string;
+      etaMinutes: number;
+      hourlyRate: string;
+    };
+    offerExpiresAt: string;
+    payAfterAccept: boolean;
+  };
+}
+
+export interface ApiOfferWaveStatus {
+  booking: ApiBooking;
+  totalCandidates: number;
+  activeOffer: ApiBookingOffer | null;
+  offers: ApiBookingOffer[];
+}
+
+export interface ApiBookingAdjustment {
+  id: string;
+  bookingId: string;
+  artisanId: string;
+  reason: string;
+  extraLabor: number;
+  extraMaterials: number;
+  deltaAmount: number;
+  photoUrl: string | null;
+  status: BookingAdjustmentStatus;
+  respondedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}

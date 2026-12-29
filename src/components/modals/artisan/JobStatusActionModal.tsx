@@ -1,9 +1,8 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { colors } from "../../../constants/theme";
 import { GlossyButton } from "../../motion/GlossyButton";
 import { GlossySelectDropdown } from "../../motion/GlossyDropdownAction";
-import { GlossyCheckbox } from "../../motion/GlossyFormControls";
 import { BaseBottomSheet } from "../common/BaseBottomSheet";
 
 export type ArtisanJobProgressStatus =
@@ -42,7 +41,7 @@ const STATUS_OPTIONS = [
   {
     id: "Arrived",
     label: "Arrived at Client Location",
-    subtitle: "Ready for Handshake PIN check",
+    subtitle: "Notify client you've arrived at gate",
     icon: "location-outline" as const,
   },
   {
@@ -70,13 +69,37 @@ export function JobStatusActionModal({
   onCallClient,
   onChatClient,
 }: JobStatusActionModalProps) {
+  const allowedOptions = useMemo(() => {
+    switch (currentStatus) {
+      case "Pending":
+        return STATUS_OPTIONS.filter((o) => o.id === "Confirmed");
+      case "Confirmed":
+        return STATUS_OPTIONS.filter((o) =>
+          ["On the Way", "Arrived", "In Progress"].includes(o.id)
+        );
+      case "On the Way":
+        return STATUS_OPTIONS.filter((o) =>
+          ["Arrived", "In Progress"].includes(o.id)
+        );
+      case "Arrived":
+        return STATUS_OPTIONS.filter((o) => o.id === "In Progress");
+      case "In Progress":
+        return STATUS_OPTIONS.filter((o) => o.id === "Completed");
+      default:
+        return STATUS_OPTIONS;
+    }
+  }, [currentStatus]);
+
   const [selectedStatus, setSelectedStatus] =
-    useState<ArtisanJobProgressStatus>(currentStatus);
-  const [sendClientPush, setSendClientPush] = useState(true);
+    useState<ArtisanJobProgressStatus>(
+      (allowedOptions[0]?.id as ArtisanJobProgressStatus) ?? currentStatus
+    );
 
   useEffect(() => {
-    setSelectedStatus(currentStatus);
-  }, [currentStatus, visible]);
+    setSelectedStatus(
+      (allowedOptions[0]?.id as ArtisanJobProgressStatus) ?? currentStatus
+    );
+  }, [allowedOptions, currentStatus, visible]);
 
   const handleCommitStatus = () => {
     if (selectedStatus === "Completed") {
@@ -148,20 +171,25 @@ export function JobStatusActionModal({
         </View>
       </View>
 
-      {/* Dropdown Status Picker */}
+      {/* Dropdown Status Picker — Filtered to Valid Server Transitions */}
       <GlossySelectDropdown
         label="Select Next Job Stage"
         selectedId={selectedStatus}
         onSelect={(val) => setSelectedStatus(val as ArtisanJobProgressStatus)}
-        options={STATUS_OPTIONS}
+        options={allowedOptions}
       />
 
-      <GlossyCheckbox
-        label="Notify client immediately via live push alert"
-        subtitle="Updates their live GPS arrival screen"
-        checked={sendClientPush}
-        onToggle={setSendClientPush}
-      />
+      <Text
+        style={{
+          fontFamily: "Poppins-Regular",
+          fontSize: 12,
+          color: colors.brand.slate,
+          marginTop: 4,
+        }}
+      >
+        Your client is notified automatically via live push alert whenever you
+        update a stage.
+      </Text>
     </BaseBottomSheet>
   );
 }

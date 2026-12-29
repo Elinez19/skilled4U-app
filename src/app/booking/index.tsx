@@ -31,6 +31,7 @@ import { BookingMode, useBookingFlow } from "../../context/BookingFlowContext";
 import { useMarketplace } from "../../context/MarketplaceContext";
 import { ARTISANS } from "../../data/artisans";
 import { useArtisanAvailability } from "../../hooks/useBookings";
+import { formatLocalYmd } from "../../lib/mappers";
 import { triggerSelectionHaptic } from "../../motion/haptics";
 import { playMotionSound } from "../../motion/sounds";
 
@@ -123,18 +124,56 @@ export default function BookingDetailsScreen() {
     }
   }, [draft.mode, liveAvail, updateDraft]);
 
-  // Auto-pick first available slot if currently selected slot is booked/past
+  // Auto-advance to tomorrow when today has 0 available slots (e.g. after 4:00 PM),
+  // or auto-pick the first available slot if the selected slot is booked/past.
   useEffect(() => {
-    if (draft.mode === "scheduled" && liveAvail?.slots) {
-      const current = slotAvailabilityMap.get(draft.timeSlot);
-      if (current && !current.available) {
-        const firstOpen = liveAvail.slots.find((s) => s.available);
-        if (firstOpen) {
-          updateDraft({ timeSlot: firstOpen.time });
-        }
-      }
+    if (draft.mode !== "scheduled" || !liveAvail?.slots) return;
+    const availableSlots = liveAvail.slots.filter((s) => s.available);
+    const todayIso = formatLocalYmd(new Date());
+
+    if (availableSlots.length === 0 && draft.dateISO === todayIso) {
+      const tomorrow = new Date();
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      updateDraft({
+        dateISO: formatLocalYmd(tomorrow),
+        dateLabel: tomorrow.toLocaleDateString("en-US", {
+          weekday: "short",
+          day: "numeric",
+          month: "short",
+        }),
+        timeSlot: "10:00 AM",
+      });
+      return;
     }
-  }, [draft.mode, draft.timeSlot, liveAvail?.slots, slotAvailabilityMap, updateDraft]);
+
+    const current = slotAvailabilityMap.get(draft.timeSlot);
+    if (current && !current.available && availableSlots.length > 0) {
+      updateDraft({ timeSlot: availableSlots[0].time });
+    }
+  }, [
+    draft.dateISO,
+    draft.mode,
+    draft.timeSlot,
+    liveAvail?.slots,
+    slotAvailabilityMap,
+    updateDraft,
+  ]);
+
+  const availableArrivalWindows = useMemo(() => {
+    if (!liveAvail?.slots) return ARRIVAL_WINDOWS;
+    const filtered = ARRIVAL_WINDOWS.filter((w) => {
+      const meta = slotAvailabilityMap.get(w.id);
+      return !meta || meta.available;
+    });
+    return filtered;
+  }, [liveAvail?.slots, slotAvailabilityMap]);
+
+  const hasValidScheduledSlot = useMemo(() => {
+    if (draft.mode !== "scheduled") return canExpressNow;
+    if (!liveAvail?.slots) return true;
+    const current = slotAvailabilityMap.get(draft.timeSlot);
+    return current ? current.available : liveAvail.slots.some((s) => s.available);
+  }, [canExpressNow, draft.mode, draft.timeSlot, liveAvail?.slots, slotAvailabilityMap]);
 
   // Sync if opened directly via deep link with ?artisanId=...
   useEffect(() => {
@@ -344,16 +383,32 @@ export default function BookingDetailsScreen() {
                   initialMode="strip"
                 />
 
-                <GlossySelectDropdown
-                  label="Preferred Arrival Window"
-                  selectedId={
-                    ARRIVAL_WINDOWS.some((w) => w.id === draft.timeSlot)
-                      ? draft.timeSlot
-                      : ARRIVAL_WINDOWS[0].id
-                  }
-                  onSelect={(val) => updateDraft({ timeSlot: val })}
-                  options={ARRIVAL_WINDOWS}
-                />
+                {availableArrivalWindows.length > 0 ? (
+                  <GlossySelectDropdown
+                    label="Preferred Arrival Window"
+                    selectedId={
+                      availableArrivalWindows.some((w) => w.id === draft.timeSlot)
+                        ? draft.timeSlot
+                        : availableArrivalWindows[0].id
+                    }
+                    onSelect={(val) => updateDraft({ timeSlot: val })}
+                    options={availableArrivalWindows}
+                  />
+                ) : (
+                  <GlossyCard
+                    variant="ice"
+                    borderRadius={18}
+                    style={{ marginBottom: 14 }}
+                    contentStyle={{ padding: 14 }}
+                  >
+                    <Text style={styles.expressTitle}>
+                      No open slots left on {draft.dateLabel}
+                    </Text>
+                    <Text style={styles.expressSub}>
+                      Please select another date above to see available times.
+                    </Text>
+                  </GlossyCard>
+                )}
 
                 <Text style={styles.subFieldLabel}>
                   Or tap an exact time (booked & past slots disabled)
@@ -430,11 +485,6 @@ export default function BookingDetailsScreen() {
               onSelect={(val) => {
                 if (val === "pick") {
                   setShowAddressPicker(true);
-                } else if (val === "office") {
-                  setAddressChoice("office");
-                  updateDraft({
-                    address: "Plot 44, Maitama Business District, Abuja",
-                  });
                 } else {
                   setAddressChoice("primary");
                   updateDraft({
@@ -445,18 +495,12 @@ export default function BookingDetailsScreen() {
               options={[
                 {
                   id: "primary",
-                  label: "Primary Saved Address",
+                  label: "Saved Service Address",
                   subtitle:
                     addressChoice === "primary"
                       ? draft.address
                       : savedAddress || "12 Freedom Street, Wuse 2, Abuja",
                   icon: "home-outline",
-                },
-                {
-                  id: "office",
-                  label: "Office / Secondary",
-                  subtitle: "Plot 44, Maitama Business District, Abuja",
-                  icon: "business-outline",
                 },
                 {
                   id: "pick",
@@ -539,9 +583,14 @@ export default function BookingDetailsScreen() {
           </View>
 
           <GlossyButton
-            title="Review & Pay"
+            title={
+              hasValidScheduledSlot
+                ? "Review & Pay"
+                : "Select an Open Date & Slot"
+            }
             variant="blue"
             size="lg"
+            disabled={!hasValidScheduledSlot}
             rightIcon="arrow-forward"
             onPress={handleContinue}
           />

@@ -36,12 +36,11 @@ export default function BookingConfirmationScreen() {
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
   const { showIsland } = useDynamicIsland();
-  const { isAuthenticated, payBookingEscrow } = useMarketplace();
+  const { isAuthenticated, notifPrefs, updateNotifPrefs, payBookingEscrow } =
+    useMarketplace();
   const { draft, pricing, confirmedBooking, setConfirmedBooking } = useBookingFlow();
 
   const [celebrateTick, setCelebrateTick] = useState(0);
-  const [liveEtaAlerts, setLiveEtaAlerts] = useState(true);
-  const [remindBeforeArrival, setRemindBeforeArrival] = useState(true);
   const [isRetryingPayment, setIsRetryingPayment] = useState(false);
 
   const isPaymentPending = Boolean(
@@ -92,10 +91,6 @@ export default function BookingConfirmationScreen() {
   const haloPulse = useSharedValue(0);
 
   useEffect(() => {
-    triggerSuccessHaptic();
-    playMotionSound("celebrate");
-    setCelebrateTick(1);
-
     sealScale.set(
       reducedMotion
         ? 1
@@ -115,6 +110,20 @@ export default function BookingConfirmationScreen() {
       );
     }
 
+    if (isPaymentPending) {
+      showIsland({
+        title: "Payment Pending",
+        subtitle: "Complete escrow checkout to lock in your booking",
+        avatar: draft.artisan.avatarSource,
+        tone: "warning",
+      });
+      return;
+    }
+
+    triggerSuccessHaptic();
+    playMotionSound("celebrate");
+    setCelebrateTick(1);
+
     showIsland({
       title: "Booking Confirmed!",
       subtitle: `${draft.artisan.name} is locked in`,
@@ -125,6 +134,7 @@ export default function BookingConfirmationScreen() {
     draft.artisan.avatarSource,
     draft.artisan.name,
     haloPulse,
+    isPaymentPending,
     reducedMotion,
     sealScale,
     showIsland,
@@ -188,7 +198,11 @@ export default function BookingConfirmationScreen() {
                 end={{ x: 0.85, y: 1 }}
                 style={StyleSheet.absoluteFill}
               />
-              <Ionicons name="checkmark" size={40} color="#FFFFFF" />
+              <Ionicons
+                name={isPaymentPending ? "time-outline" : "checkmark"}
+                size={40}
+                color="#FFFFFF"
+              />
             </Animated.View>
           </View>
 
@@ -235,7 +249,7 @@ export default function BookingConfirmationScreen() {
               <View style={{ flex: 1, marginRight: 10 }}>
                 <Text style={styles.pinTitle}>Handshake Security PIN</Text>
                 <Text style={styles.pinHint}>
-                  Share with your artisan only when they arrive
+                  Share with your artisan only after the job is completed to your satisfaction
                 </Text>
               </View>
               <View style={styles.pinDigitsBox}>
@@ -312,7 +326,7 @@ export default function BookingConfirmationScreen() {
           </GlossyCard>
         </Animated.View>
 
-        {/* Arrival Alert Preferences Checkboxes */}
+        {/* Arrival Alert Preferences Checkboxes (Persisted to notifPrefs) */}
         <Animated.View
           entering={FadeInDown.delay(220).duration(320)}
           style={styles.checkStack}
@@ -320,13 +334,13 @@ export default function BookingConfirmationScreen() {
           <GlossyCheckbox
             label="Send live GPS & arrival push alerts"
             subtitle="Track every step from dispatch to gate arrival"
-            checked={liveEtaAlerts}
-            onToggle={setLiveEtaAlerts}
+            checked={notifPrefs.liveArrival}
+            onToggle={(v) => updateNotifPrefs({ liveArrival: v })}
           />
           <GlossyCheckbox
-            label="Remind me 30 minutes before arrival"
-            checked={remindBeforeArrival}
-            onToggle={setRemindBeforeArrival}
+            label="Receive booking status & reminder alerts"
+            checked={notifPrefs.bookings}
+            onToggle={(v) => updateNotifPrefs({ bookings: v })}
           />
         </Animated.View>
       </ScrollView>

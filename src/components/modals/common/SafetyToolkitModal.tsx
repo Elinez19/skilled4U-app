@@ -18,8 +18,8 @@ interface SafetyToolkitModalProps {
 
 export function SafetyToolkitModal({
   visible,
-  artisanName = "Emeka Okafor",
-  securityPin = "4921",
+  artisanName = "Your Artisan",
+  securityPin,
   onClose,
 }: SafetyToolkitModalProps) {
   const { showIsland } = useDynamicIsland();
@@ -48,20 +48,22 @@ export function SafetyToolkitModal({
         />
       }
     >
-      {/* Handshake PIN Banner */}
-      <View style={styles.pinBanner}>
-        <View style={{ flex: 1, marginRight: 10 }}>
-          <Text style={styles.pinEyebrow}>Verified Handshake PIN</Text>
-          <Text style={styles.pinSub}>
-            Share with {artisanName.split(" ")[0]} only upon arrival
-          </Text>
+      {/* Handshake PIN Banner (shown only when an active booking PIN exists) */}
+      {securityPin && securityPin !== "----" ? (
+        <View style={styles.pinBanner}>
+          <View style={{ flex: 1, marginRight: 10 }}>
+            <Text style={styles.pinEyebrow}>Verified Handshake PIN</Text>
+            <Text style={styles.pinSub}>
+              Share with {artisanName.split(" ")[0]} only after the job is completed to your satisfaction
+            </Text>
+          </View>
+          <View style={styles.pinCodePill}>
+            <Text selectable style={styles.pinCodeText}>
+              {securityPin}
+            </Text>
+          </View>
         </View>
-        <View style={styles.pinCodePill}>
-          <Text selectable style={styles.pinCodeText}>
-            {securityPin}
-          </Text>
-        </View>
-      </View>
+      ) : null}
 
       <View style={styles.actionList}>
         <Pressable

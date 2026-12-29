@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   bookingsApi,
+  type CreateBookingAdjustmentPayload,
   type CreateBookingPayload,
   type MatchArtisansPayload,
+  type StartDispatchWavePayload,
   type UpdateBookingStatusPayload,
 } from "@/api/bookings.api";
 import { queryKeys } from "@/api/queryKeys";
@@ -100,5 +102,120 @@ export function useMatchArtisansMutation() {
   return useMutation({
     mutationFn: (payload: MatchArtisansPayload) =>
       bookingsApi.matchArtisans(payload),
+  });
+}
+
+export function useStartDispatchWaveMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: StartDispatchWavePayload) =>
+      bookingsApi.startDispatchWave(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.bookings.all });
+    },
+  });
+}
+
+export function useArtisanOffers(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.bookings.offers(),
+    queryFn: bookingsApi.getArtisanOffers,
+    enabled,
+    refetchInterval: enabled ? 8_000 : false,
+    staleTime: 4_000,
+  });
+}
+
+export function useDispatchWaveStatus(
+  bookingId: string | null | undefined,
+  enabled = true
+) {
+  return useQuery({
+    queryKey: queryKeys.bookings.wave(bookingId || ""),
+    queryFn: () => bookingsApi.getDispatchWaveStatus(bookingId!),
+    enabled: Boolean(enabled && bookingId),
+    refetchInterval: enabled && bookingId ? 4_000 : false,
+    staleTime: 2_000,
+  });
+}
+
+export function useRespondToOfferMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      offerId,
+      action,
+    }: {
+      offerId: string;
+      action: "accept" | "decline";
+    }) => bookingsApi.respondToOffer(offerId, action),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.bookings.offers() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.bookings.all });
+    },
+  });
+}
+
+export function useUpdateArtisanLocationMutation() {
+  return useMutation({
+    mutationFn: ({
+      latitude,
+      longitude,
+    }: {
+      latitude: number;
+      longitude: number;
+    }) => bookingsApi.updateArtisanLocation(latitude, longitude),
+  });
+}
+
+export function useBookingAdjustments(
+  bookingId: string | undefined,
+  enabled = true
+) {
+  return useQuery({
+    queryKey: queryKeys.bookings.adjustments(bookingId || ""),
+    queryFn: () => bookingsApi.getAdjustments(bookingId!),
+    enabled: Boolean(enabled && bookingId && bookingId.startsWith("bk_")),
+    staleTime: 10_000,
+  });
+}
+
+export function useCreateBookingAdjustmentMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      bookingId,
+      payload,
+    }: {
+      bookingId: string;
+      payload: CreateBookingAdjustmentPayload;
+    }) => bookingsApi.createAdjustment(bookingId, payload),
+    onSuccess: (_res, vars) => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.bookings.adjustments(vars.bookingId),
+      });
+      queryClient.invalidateQueries({ queryKey: queryKeys.bookings.all });
+    },
+  });
+}
+
+export function useRespondBookingAdjustmentMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      bookingId,
+      adjustmentId,
+      action,
+    }: {
+      bookingId: string;
+      adjustmentId: string;
+      action: "approve" | "reject";
+    }) => bookingsApi.respondAdjustment(bookingId, { adjustmentId, action }),
+    onSuccess: (_res, vars) => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.bookings.adjustments(vars.bookingId),
+      });
+      queryClient.invalidateQueries({ queryKey: queryKeys.bookings.all });
+    },
   });
 }

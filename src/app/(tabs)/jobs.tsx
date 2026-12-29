@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Image,
+  Linking,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -14,13 +15,11 @@ import {
 } from "react-native";
 import Animated, { FadeInDown, LinearTransition } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
-import Toast from "react-native-toast-message";
 import {
   CancelBookingModal,
   JobCompletionModal,
   JobStatusActionModal,
   LiveTrackingModal,
-  QuickRequestStepperModal,
   TrackingData,
 } from "../../components/modals";
 import {
@@ -57,14 +56,12 @@ export default function BookingsScreen() {
     setRole,
     isAuthenticated,
     isArtisanVerified,
-    artisans,
     bookings,
     isBookingsLoading,
     bookingsError,
     activeBooking,
-    savedAddress,
-    createBookingAsync,
     updateBookingStatus,
+    updateBookingStatusAsync,
     verifyBookingPinAsync,
     cancelBooking,
     payBookingEscrow,
@@ -104,7 +101,6 @@ export default function BookingsScreen() {
     useState<LiveBooking | null>(null);
   const [cancellingBooking, setCancellingBooking] =
     useState<LiveBooking | null>(null);
-  const [showQuickRequest, setShowQuickRequest] = useState(false);
 
   useEffect(() => {
     if (params.view === "tracking" && activeBooking) {
@@ -158,7 +154,9 @@ export default function BookingsScreen() {
         role === "artisan"
           ? b.status === "Completed"
             ? "Slide to view receipt"
-            : "Slide to complete job"
+            : b.status === "In Progress"
+              ? "Slide to enter PIN & complete"
+              : "Slide to update job stage"
           : b.isLiveApi && b.tab === "Upcoming" && b.paymentStatus === "unpaid"
             ? "Slide to pay escrow"
             : b.status === "Completed"
@@ -227,33 +225,17 @@ export default function BookingsScreen() {
     if (!found) return;
 
     if (role === "artisan") {
-      if (found.isLiveApi && found.tab === "Upcoming" && found.paymentStatus === "unpaid") {
-      void payBookingEscrow(found.id, "card")
-        .then((res) => {
-          showIsland({
-            title: res.isPaid ? "Escrow Payment Funded!" : "Payment Still Pending",
-            subtitle: res.isPaid
-              ? `${found.service} is now protected in escrow`
-              : "Complete checkout in the browser to fund escrow.",
-            tone: res.isPaid ? "reward" : "warning",
-          });
-        })
-        .catch((err) => {
-          showIsland({
-            title: "Payment Error",
-            subtitle: err instanceof Error ? err.message : "Could not launch checkout.",
-            tone: "warning",
-          });
-        });
-      return;
-    }
-
-    if (found.status === "Completed") {
+      if (found.status === "Completed" || found.status === "Cancelled") {
         router.push(`/job/${found.jobId}` as any);
         return;
       }
-      // Enforce server-side 4-digit Handshake PIN verification for artisan completion
-      setCompletingArtisanJob(found);
+      // Backend POST /verify-pin requires status === "in_progress";
+      // otherwise open JobStatusActionModal to advance stage first.
+      if (found.status === "In Progress") {
+        setCompletingArtisanJob(found);
+      } else {
+        setSelectedArtisanJob(found);
+      }
       return;
     }
 
@@ -300,24 +282,74 @@ export default function BookingsScreen() {
     boardItems.length > 0 &&
     boardItems.every((it) => completedBoardIds.includes(it.id));
 
-  const handleBoardSlideConfirm = () => {
-    if (!activeBoardItem) return;
-    if (role === "artisan" && activeBoardBooking) {
-      setCompletingArtisanJob(activeBoardBooking);
+  const handleBoardSlideConfirm = async () => {
+    if (!activeBoardItem || !activeBoardBooking) return;
+
+    if (role === "artisan") {
+      if (activeBoardBooking.status === "Completed" || activeBoardBooking.status === "Cancelled") {
+        router.push(`/job/${activeBoardBooking.jobId}` as any);
+      } else if (activeBoardBooking.status === "In Progress") {
+        setCompletingArtisanJob(activeBoardBooking);
+      } else {
+        setSelectedArtisanJob(activeBoardBooking);
+      }
       setBoardSlideStatus("idle");
       return;
     }
+
+    // Customer: if unpaid live booking, launch escrow payment checkout
+    if (
+      activeBoardBooking.isLiveApi &&
+      activeBoardBooking.tab === "Upcoming" &&
+      activeBoardBooking.paymentStatus === "unpaid"
+    ) {
+      setBoardSlideStatus("loading");
+      try {
+        const res = await payBookingEscrow(activeBoardBooking.id, "card");
+        showIsland({
+          title: res.isPaid ? "Escrow Payment Funded!" : "Payment Pending",
+          subtitle: res.isPaid
+            ? `${activeBoardBooking.service} is now protected in escrow`
+            : "Complete checkout in the browser to fund escrow.",
+          tone: res.isPaid ? "reward" : "warning",
+        });
+      } catch (err) {
+        showIsland({
+          title: "Payment Error",
+          subtitle:
+            err instanceof Error ? err.message : "Could not launch checkout.",
+          tone: "warning",
+        });
+      } finally {
+        setBoardSlideStatus("idle");
+      }
+      return;
+    }
+
+    // Customer: only "In Progress" bookings can transition to "Completed"
+    if (activeBoardBooking.status !== "In Progress") {
+      setBoardSlideStatus("idle");
+      if (activeBoardBooking.status === "Completed") {
+        router.push(
+          `/booking/rate?bookingId=${encodeURIComponent(activeBoardBooking.id)}` as any
+        );
+      } else {
+        router.push(
+          `/booking-tracking/${encodeURIComponent(activeBoardBooking.id)}` as any
+        );
+      }
+      return;
+    }
+
     setBoardSlideStatus("loading");
     showIsland({
-      title:
-        role === "artisan"
-          ? "Verifying with client..."
-          : "Confirming service...",
+      title: "Confirming completion...",
       subtitle: activeBoardItem.title,
       tone: "loading",
     });
 
-    setTimeout(() => {
+    try {
+      await updateBookingStatusAsync(activeBoardBooking.id, "Completed");
       setBoardSlideStatus("done");
       setCelebrateTick((t) => t + 1);
       setCompletedBoardIds((prev) =>
@@ -325,23 +357,29 @@ export default function BookingsScreen() {
           ? prev
           : [...prev, activeBoardItem.id]
       );
-      if (activeBoardBooking) {
-        updateBookingStatus(activeBoardBooking.id, "Completed");
-      }
       showIsland({
-        title: role === "artisan" ? "Job Completed!" : "Booking Verified!",
-        subtitle: activeBoardItem.title,
-        badgeText: `+${activeBoardItem.amountLabel}`,
+        title: "Job Completed!",
+        subtitle: "Rate your pro & confirm escrow payout",
+        badgeText: activeBoardItem.amountLabel,
         tone: "reward",
       });
-
       setTimeout(() => {
         setBoardSlideStatus("idle");
-        if (boardIndex < boardItems.length - 1) {
-          setBoardIndex((i) => i + 1);
-        }
-      }, 1100);
-    }, 950);
+        router.push(
+          `/booking/rate?bookingId=${encodeURIComponent(activeBoardBooking.id)}` as any
+        );
+      }, 600);
+    } catch (err) {
+      setBoardSlideStatus("idle");
+      showIsland({
+        title: "Could Not Complete",
+        subtitle:
+          err instanceof Error
+            ? err.message
+            : "Unable to confirm completion right now.",
+        tone: "warning",
+      });
+    }
   };
 
   return (
@@ -543,9 +581,15 @@ export default function BookingsScreen() {
             onModeChange={setDeckMode}
             onCardPress={handleDeckCardPress}
             onSlideConfirm={handleDeckSlideConfirm}
-            onNewActionPress={() => setShowQuickRequest(true)}
+            onNewActionPress={() => {
+              if (role === "artisan") {
+                router.push("/job-radar" as any);
+              } else {
+                router.push("/booking/instant-dispatch" as any);
+              }
+            }}
             newActionLabel={
-              role === "artisan" ? "Post availability slot" : "New quick booking"
+              role === "artisan" ? "Open Live Job Radar" : "Instant Pro Dispatch"
             }
           />
         ) : (
@@ -592,16 +636,18 @@ export default function BookingsScreen() {
                   Every active booking is confirmed. Great work!
                 </Text>
 
-                <Pressable
-                  onPress={() => {
-                    triggerLightHaptic();
-                    setCompletedBoardIds([]);
-                    setBoardIndex(0);
-                  }}
-                  style={styles.resetBoardBtn}
-                >
-                  <Text style={styles.resetBoardBtnText}>Reset Demo Board</Text>
-                </Pressable>
+                {!isAuthenticated ? (
+                  <Pressable
+                    onPress={() => {
+                      triggerLightHaptic();
+                      setCompletedBoardIds([]);
+                      setBoardIndex(0);
+                    }}
+                    style={styles.resetBoardBtn}
+                  >
+                    <Text style={styles.resetBoardBtnText}>Reset Demo Board</Text>
+                  </Pressable>
+                ) : null}
               </View>
             ) : activeBoardItem ? (
               <>
@@ -663,13 +709,22 @@ export default function BookingsScreen() {
                 <SlideToConfirm
                   label={
                     role === "artisan"
-                      ? "Slide when it's done"
-                      : "Slide to confirm service"
+                      ? activeBoardBooking?.status === "In Progress"
+                        ? "Slide to enter PIN & complete"
+                        : "Slide to update job stage"
+                      : activeBoardBooking?.isLiveApi &&
+                          activeBoardBooking?.paymentStatus === "unpaid"
+                        ? "Slide to fund escrow"
+                        : activeBoardBooking?.status === "In Progress"
+                          ? "Slide to confirm completion"
+                          : activeBoardBooking?.status === "Completed"
+                            ? "Slide to rate pro"
+                            : "Slide to track live"
                   }
                   loadingLabel={
-                    role === "artisan" ? "Asking client..." : "Confirming..."
+                    role === "artisan" ? "Updating..." : "Processing..."
                   }
-                  doneLabel="Done, and paid"
+                  doneLabel="Completed!"
                   status={boardSlideStatus}
                   onConfirm={handleBoardSlideConfirm}
                   variant="blue"
@@ -721,83 +776,24 @@ export default function BookingsScreen() {
       {/* ============================================================
           MODALS
          ============================================================ */}
-      <QuickRequestStepperModal
-        visible={showQuickRequest}
-        onClose={() => setShowQuickRequest(false)}
-        onCreateRequest={async ({ service, budget }) => {
-          const serviceKeyword = service.toLowerCase().split(" ")[0] || "";
-          const matchedArtisan =
-            artisans.find(
-              (a) =>
-                a.serviceKey.includes(serviceKeyword) ||
-                a.trade.toLowerCase().includes(serviceKeyword)
-            ) ?? artisans[0];
-
-          try {
-            const created = await createBookingAsync({
-              artisanId: matchedArtisan?.id,
-              categoryId: matchedArtisan?.categoryId || null,
-              service,
-              artisanName: matchedArtisan?.name || "Skilled4U Pro",
-              artisanTrade: matchedArtisan?.trade || service,
-              dateTime: "Today • Instant Dispatch",
-              scheduledDate: new Date().toISOString().split("T")[0],
-              scheduledTime: "Express Dispatch",
-              priceNumeric: budget,
-              address: savedAddress,
-              paymentMethod: "card",
-            });
-            let paid = false;
-            if (isAuthenticated && created.isLiveApi) {
-              const payRes = await payBookingEscrow(created.id, "card");
-              paid = payRes.isPaid;
-            }
-            setActiveTab("Upcoming");
-            setCelebrateTick((t) => t + 1);
-            Toast.show({
-              type: "success",
-              text1: paid ? "Booking Funded & Dispatched!" : "Booking Reserved!",
-              text2: paid
-                ? `${service} escrow funded and sent to ${created.artisanName}`
-                : `${service} created — complete payment from Bookings or Payments tab`,
-            });
-            showIsland({
-              title: paid ? "Escrow Funded!" : "Payment Pending",
-              subtitle: `${service} • ${created.artisanName}`,
-              badgeText: created.price,
-              tone: paid ? "success" : "warning",
-            });
-          } catch (err) {
-            const msg =
-              err instanceof Error
-                ? err.message
-                : "Could not create quick booking.";
-            Toast.show({
-              type: "error",
-              text1: "Quick Booking Failed",
-              text2: msg,
-            });
-            showIsland({
-              title: "Quick Booking Failed",
-              subtitle: msg,
-              tone: "warning",
-            });
-          }
-        }}
-      />
-
       <LiveTrackingModal
         visible={!!trackingData}
         data={trackingData}
         onClose={() => setTrackingData(null)}
-        onCallArtisan={(name) =>
-          showIsland({
-            title: `Calling ${name}...`,
-            subtitle: "+234 812 345 6789",
-            icon: "call",
-            tone: "info",
-          })
-        }
+        onCallArtisan={() => {
+          const matched = bookings.find((b) => b.id === trackingData?.id);
+          const phone = matched?.artisanPhone?.trim();
+          if (phone) {
+            void Linking.openURL(`tel:${phone.replace(/\s+/g, "")}`);
+          } else {
+            showIsland({
+              title: "Phone Unavailable",
+              subtitle: "Use in-app messaging to contact your pro",
+              icon: "chatbubble-ellipses",
+              tone: "info",
+            });
+          }
+        }}
         onChatArtisan={(name) => {
           const targetBookingId = trackingData?.id;
           const matched = bookings.find((b) => b.id === targetBookingId);
@@ -843,14 +839,19 @@ export default function BookingsScreen() {
           setSelectedArtisanJob(null);
           if (target) setCompletingArtisanJob(target);
         }}
-        onCallClient={() =>
-          showIsland({
-            title: `Calling ${selectedArtisanJob?.clientName || "Client"}...`,
-            subtitle: "+234 812 345 6789",
-            icon: "call",
-            tone: "info",
-          })
-        }
+        onCallClient={() => {
+          const phone = selectedArtisanJob?.clientPhone?.trim();
+          if (phone) {
+            void Linking.openURL(`tel:${phone.replace(/\s+/g, "")}`);
+          } else {
+            showIsland({
+              title: "Phone Unavailable",
+              subtitle: "Use in-app chat to contact the client",
+              icon: "chatbubble-ellipses",
+              tone: "info",
+            });
+          }
+        }}
         onChatClient={() => {
           const target = selectedArtisanJob;
           setSelectedArtisanJob(null);
@@ -897,7 +898,7 @@ export default function BookingsScreen() {
           setCancellingBooking(null);
           showIsland({
             title: "Booking Cancelled",
-            subtitle: "Payment refunded to wallet",
+            subtitle: "Escrow refund initiated via Bachs.io",
             tone: "warning",
           });
         }}

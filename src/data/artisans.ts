@@ -12,6 +12,10 @@ export interface Artisan {
   serviceKey: string;
   profileImage: string;
   avatarSource: ImageSourcePropType;
+  phone?: string;
+  city?: string;
+  address?: string;
+  yearsOfExperience?: string | null;
   isOnline: boolean;
   isBusy?: boolean;
   availabilityStatus?: "available_now" | "busy_on_job" | "offline";

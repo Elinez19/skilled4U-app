@@ -11,18 +11,16 @@ import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import React, { useMemo, useState } from "react";
 import {
-  Dimensions,
   Image,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
 
 const TRADE_FILTERS = [
   { id: "all", label: "All Pros" },
@@ -45,10 +43,11 @@ const PIN_POSITIONS = [
 export default function ExploreRadarScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { categories, artisans } = useMarketplace();
+  const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = useWindowDimensions();
+  const { categories, artisans, coords: userCoords } = useMarketplace();
   const { isArtisanSaved, toggleSavedArtisan } = useSavedItems();
 
-  const [coords, setCoords] = useState({ lat: 9.0765, lon: 7.4765 });
+  const [coords, setCoords] = useState(userCoords);
   const [selectedTrade, setSelectedTrade] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -76,6 +75,8 @@ export default function ExploreRadarScreen() {
     ).toLowerCase();
 
     const res = pool.filter((a) => {
+      const numericRate =
+        parseInt(a.hourlyRate.replace(/[^0-9]/g, ""), 10) || 15000;
       const matchesTrade =
         selectedTrade === "all" ||
         a.categoryId === selectedTrade ||
@@ -86,10 +87,12 @@ export default function ExploreRadarScreen() {
         !searchQuery.trim() ||
         a.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
         a.trade.toLowerCase().includes(searchQuery.toLowerCase());
-      return matchesTrade && matchesSearch;
+      const matchesBudget = numericRate <= filters.maxBudget;
+      const matchesRating = a.rating >= filters.minRating;
+      return matchesTrade && matchesSearch && matchesBudget && matchesRating;
     });
-    return res.length > 0 ? res : pool;
-  }, [artisans, categories, searchQuery, selectedTrade]);
+    return res;
+  }, [artisans, categories, filters.maxBudget, filters.minRating, searchQuery, selectedTrade]);
 
   return (
     <View style={styles.root}>
@@ -230,7 +233,26 @@ export default function ExploreRadarScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.carouselPad}
         >
-          {visibleArtisans.map((artisan, idx) => {
+          {visibleArtisans.length === 0 ? (
+            <View style={styles.radarCard}>
+              <Text style={styles.cardName}>No matching artisans nearby</Text>
+              <Text style={[styles.cardMeta, { marginTop: 4, marginBottom: 12 }]}>
+                Try adjusting your search query or filter budget/rating.
+              </Text>
+              <GlossyButton
+                title="Reset Filters"
+                variant="blue"
+                size="sm"
+                onPress={() => {
+                  setSelectedTrade("all");
+                  setSearchQuery("");
+                  setFilters(DEFAULT_SMART_FILTERS);
+                  setSelectedIdx(0);
+                }}
+              />
+            </View>
+          ) : (
+            visibleArtisans.map((artisan, idx) => {
             const isSelected = idx === selectedIdx;
             const saved = isArtisanSaved(artisan.id);
             return (
@@ -297,7 +319,8 @@ export default function ExploreRadarScreen() {
                 </View>
               </Pressable>
             );
-          })}
+            })
+          )}
         </ScrollView>
       </View>
 

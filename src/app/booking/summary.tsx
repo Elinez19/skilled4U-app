@@ -32,8 +32,19 @@ import {
   useBookingFlow,
 } from "../../context/BookingFlowContext";
 import { useMarketplace } from "../../context/MarketplaceContext";
+import { ApiError } from "../../lib/apiClient";
 import { useDynamicIsland } from "../../motion/DynamicIslandContext";
 import { playMotionSound } from "../../motion/sounds";
+
+interface AlternativeArtisanSuggestion {
+  id: string;
+  name: string;
+  trade: string;
+  rating: number;
+  hourlyRate: string;
+  isOnline: boolean;
+  distance: string;
+}
 
 export default function BookingSummaryScreen() {
   const router = useRouter();
@@ -41,15 +52,20 @@ export default function BookingSummaryScreen() {
   const { showIsland } = useDynamicIsland();
   const {
     isAuthenticated,
+    artisans,
     customerBalance,
     createBookingAsync,
     payBookingEscrow,
   } = useMarketplace();
-  const { draft, pricing, updateDraft, setConfirmedBooking } = useBookingFlow();
+  const { draft, pricing, startBooking, updateDraft, setConfirmedBooking } =
+    useBookingFlow();
 
   const [customPromo, setCustomPromo] = useState("");
   const [slideStatus, setSlideStatus] = useState<SlideConfirmStatus>("idle");
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [alternativePros, setAlternativePros] = useState<
+    AlternativeArtisanSuggestion[]
+  >([]);
   const isSubmittingRef = useRef(false);
 
   const handleApplyCustomPromo = () => {
@@ -93,6 +109,7 @@ export default function BookingSummaryScreen() {
     isSubmittingRef.current = true;
     setSlideStatus("loading");
     setSubmitError(null);
+    setAlternativePros([]);
 
     try {
       const compiledNotes = [
@@ -104,6 +121,11 @@ export default function BookingSummaryScreen() {
       ]
         .filter(Boolean)
         .join(" • ");
+
+      const effectivePromoCode =
+        pricing.promoIneligibleReason || draft.promoCode === "NONE"
+          ? null
+          : draft.promoCode;
 
       const created = await createBookingAsync({
         artisanId: draft.artisan.id,
@@ -122,7 +144,7 @@ export default function BookingSummaryScreen() {
         scheduledDate: draft.dateISO,
         scheduledTime: draft.timeSlot,
         bringMaterials: draft.bringMaterials,
-        promoCode: draft.promoCode,
+        promoCode: effectivePromoCode,
         idempotencyKey: draft.idempotencyKey,
         expectedTotal: pricing.totalAmount,
         clientPhone: draft.contactPhone,
@@ -158,6 +180,20 @@ export default function BookingSummaryScreen() {
     } catch (err) {
       isSubmittingRef.current = false;
       setSlideStatus("idle");
+      if (
+        err instanceof ApiError &&
+        err.details &&
+        typeof err.details === "object" &&
+        "alternativeArtisans" in err.details &&
+        Array.isArray(
+          (err.details as { alternativeArtisans?: unknown }).alternativeArtisans
+        )
+      ) {
+        setAlternativePros(
+          (err.details as { alternativeArtisans: AlternativeArtisanSuggestion[] })
+            .alternativeArtisans
+        );
+      }
       setSubmitError(
         err instanceof Error
           ? err.message
@@ -418,6 +454,12 @@ export default function BookingSummaryScreen() {
                     -₦{pricing.promoDiscount.toLocaleString()}
                   </Text>
                 </View>
+              ) : pricing.promoIneligibleReason ? (
+                <View style={styles.priceRow}>
+                  <Text style={[styles.priceLabel, { color: "#B45309", flex: 1 }]}>
+                    {pricing.promoIneligibleReason}
+                  </Text>
+                </View>
               ) : null}
 
               <View style={styles.receiptDivider} />
@@ -460,6 +502,72 @@ export default function BookingSummaryScreen() {
                 />
                 <Text style={styles.errorText}>{submitError}</Text>
               </View>
+            ) : null}
+
+            {alternativePros.length > 0 ? (
+              <GlossyCard
+                variant="white"
+                borderRadius={22}
+                style={{ marginTop: 12 }}
+                contentStyle={{ padding: 14 }}
+              >
+                <Text style={[styles.breakdownTitle, { marginBottom: 8 }]}>
+                  Available Pros for This Slot
+                </Text>
+                <View style={{ gap: 8 }}>
+                  {alternativePros.map((alt) => (
+                    <Pressable
+                      key={alt.id}
+                      onPress={() => {
+                        const fullMatch = artisans.find((a) => a.id === alt.id);
+                        if (fullMatch) {
+                          startBooking(fullMatch, {
+                            serviceTitle: draft.serviceTitle,
+                            selectedSubServices: draft.selectedSubServices,
+                            mode: draft.mode,
+                            address: draft.address,
+                            notes: draft.notes,
+                          });
+                          updateDraft({
+                            dateISO: draft.dateISO,
+                            dateLabel: draft.dateLabel,
+                            timeSlot: draft.timeSlot,
+                            promoCode: draft.promoCode,
+                            bringMaterials: draft.bringMaterials,
+                            paymentMethod: draft.paymentMethod,
+                          });
+                          setSubmitError(null);
+                          setAlternativePros([]);
+                          showIsland({
+                            title: `Switched to ${fullMatch.name}`,
+                            subtitle: `${fullMatch.hourlyRate} • Ready to confirm`,
+                            tone: "success",
+                          });
+                        }
+                      }}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        backgroundColor: colors.brand.iceTint,
+                        borderRadius: 14,
+                        paddingHorizontal: 12,
+                        paddingVertical: 10,
+                      }}
+                    >
+                      <View style={{ flex: 1, marginRight: 8 }}>
+                        <Text style={styles.proName} numberOfLines={1}>
+                          {alt.name}
+                        </Text>
+                        <Text style={styles.proTrade}>
+                          {alt.trade} • ★ {alt.rating} • {alt.distance}
+                        </Text>
+                      </View>
+                      <Text style={styles.promoVal}>{alt.hourlyRate} →</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </GlossyCard>
             ) : null}
           </Animated.View>
         </ScrollView>

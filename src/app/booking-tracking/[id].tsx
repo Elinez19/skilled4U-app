@@ -1,5 +1,9 @@
 import { InteractiveMapCanvas } from "@/components/location/InteractiveMapCanvas";
-import { SafetyToolkitModal } from "@/components/modals";
+import {
+  CancelBookingModal,
+  JobCompletionModal,
+  SafetyToolkitModal,
+} from "@/components/modals";
 import {
   CelebrationBurst,
   GlossyBackdrop,
@@ -9,24 +13,25 @@ import {
 import { colors, gradients, shadows } from "@/constants/theme";
 import { BookingStatus, useMarketplace } from "@/context/MarketplaceContext";
 import { ARTISANS } from "@/data/artisans";
+import { useUpdateArtisanLocationMutation } from "@/hooks/useBookings";
 import { useDynamicIsland } from "@/motion/DynamicIslandContext";
 import { triggerLightHaptic, triggerSelectionHaptic } from "@/motion/haptics";
 import { playMotionSound } from "@/motion/sounds";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
+import * as Location from "expo-location";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useMemo, useState } from "react";
 import {
-  Dimensions,
   Image,
+  Linking,
   Pressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
 
 const STAGES: {
   label: string;
@@ -49,13 +54,13 @@ const STAGES: {
   {
     label: "Arrived",
     eta: "0",
-    subtitle: "Share Handshake PIN to start work",
+    subtitle: "Artisan is at location • Share PIN only when work is done",
     bookingStatus: "Arrived",
   },
   {
     label: "Working",
     eta: "0",
-    subtitle: "Service in progress • Insured",
+    subtitle: "Service in progress • Share PIN on completion",
     bookingStatus: "In Progress",
   },
 ];
@@ -64,15 +69,21 @@ const STAGES: {
 export default function LiveBookingTrackingScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = useWindowDimensions();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const { showIsland } = useDynamicIsland();
   const {
+    isAuthenticated,
     role,
     artisans,
     bookings,
     activeBooking,
+    coords: userCoords,
     updateBookingStatus,
     updateBookingStatusAsync,
+    verifyBookingPinAsync,
+    cancelBooking,
+    payBookingEscrow,
     triggerLiveAlert,
   } = useMarketplace();
 
@@ -109,18 +120,79 @@ export default function LiveBookingTrackingScreen() {
     }
   }, [liveBooking?.status]);
 
-  const [coords, setCoords] = useState({ lat: 9.0765, lon: 7.4765 });
+  const [coords, setCoords] = useState(userCoords);
   const [stageIdx, setStageIdx] = useState(derivedStageIdx);
   const [showSafety, setShowSafety] = useState(false);
+  const [showCancelModal, setShowCancelModal] = useState(false);
+  const [showPinModal, setShowPinModal] = useState(false);
   const [isCompleting, setIsCompleting] = useState(false);
+  const [isPaying, setIsPaying] = useState(false);
   const [celebrateTick, setCelebrateTick] = useState(0);
+  const updateLocationMutation = useUpdateArtisanLocationMutation();
+
+  // Periodic GPS heartbeat every 20s while an authenticated artisan is en route
+  useEffect(() => {
+    if (!isAuthenticated || role !== "artisan" || stageIdx !== 1) return;
+    let active = true;
+
+    const pushHeartbeat = async () => {
+      try {
+        const perm = await Location.getForegroundPermissionsAsync();
+        if (!perm.granted || !active) return;
+        const pos = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+        });
+        if (!active) return;
+        setCoords({ lat: pos.coords.latitude, lon: pos.coords.longitude });
+        updateLocationMutation.mutate({
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+        });
+      } catch {
+        // Ignore transient GPS errors
+      }
+    };
+
+    void pushHeartbeat();
+    const timer = setInterval(() => {
+      void pushHeartbeat();
+    }, 20_000);
+
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [isAuthenticated, role, stageIdx, updateLocationMutation]);
+
+  useEffect(() => {
+    setCoords(userCoords);
+  }, [userCoords]);
 
   useEffect(() => {
     setStageIdx(derivedStageIdx);
   }, [derivedStageIdx]);
 
   const currentStage = STAGES[stageIdx] ?? STAGES[0];
-  const displayPin = liveBooking?.securityPin || "----";
+  const displayPin =
+    role !== "artisan" && liveBooking?.securityPin ? liveBooking.securityPin : "";
+  const isCustomerUnpaid = Boolean(
+    role !== "artisan" &&
+      isAuthenticated &&
+      liveBooking?.isLiveApi &&
+      liveBooking.tab === "Upcoming" &&
+      liveBooking.paymentStatus === "unpaid"
+  );
+  const canCustomerCancel = Boolean(
+    role !== "artisan" &&
+      liveBooking &&
+      (liveBooking.status === "Pending" ||
+        liveBooking.status === "Confirmed" ||
+        liveBooking.status === "On the Way")
+  );
+  const counterpartyPhone =
+    role === "artisan"
+      ? liveBooking?.clientPhone
+      : liveBooking?.artisanPhone || artisan.phone;
 
   const handleStageSelect = (idx: number) => {
     // Only artisans can advance dispatch stages; customers view live server state read-only
@@ -244,13 +316,17 @@ export default function LiveBookingTrackingScreen() {
             />
           </View>
 
-          <Pressable
-            onPress={() => setShowSafety(true)}
-            style={styles.pinBadge}
-          >
-            <Text style={styles.pinLabel}>PIN</Text>
-            <Text style={styles.pinCode}>{displayPin}</Text>
-          </Pressable>
+          {displayPin ? (
+            <Pressable
+              onPress={() => setShowSafety(true)}
+              style={styles.pinBadge}
+            >
+              <Text style={styles.pinLabel}>PIN</Text>
+              <Text selectable style={styles.pinCode}>
+                {displayPin}
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
 
         {/* Interactive 4-Step Progress Bar (tap to simulate live progress) */}
@@ -300,12 +376,18 @@ export default function LiveBookingTrackingScreen() {
             <Pressable
               onPress={() => {
                 playMotionSound("tap");
-                showIsland({
-                  title: `Calling ${artisan.name}...`,
-                  subtitle: "+234 812 345 6789",
-                  icon: "call",
-                  tone: "info",
-                });
+                if (counterpartyPhone) {
+                  void Linking.openURL(
+                    `tel:${counterpartyPhone.replace(/\s+/g, "")}`
+                  );
+                } else {
+                  showIsland({
+                    title: "Phone Unavailable",
+                    subtitle: "Use in-app chat to message directly",
+                    icon: "chatbubble-ellipses",
+                    tone: "info",
+                  });
+                }
               }}
               style={styles.commCircle}
             >
@@ -339,59 +421,144 @@ export default function LiveBookingTrackingScreen() {
           </View>
         </View>
 
-        {/* Bottom Actions */}
+        {/* Bottom Actions — Role-Aware */}
         <View className="flex-row gap-2.5 mt-4">
           <View style={{ flex: 0.42, minWidth: 0 }}>
             <GlossyButton
-              title="Safety"
+              title={canCustomerCancel ? "Cancel" : "Safety"}
               variant="whiteBlue"
               size="md"
-              leftIcon="shield-checkmark-outline"
-              onPress={() => setShowSafety(true)}
-            />
-          </View>
-          <View style={{ flex: 0.58, minWidth: 0 }}>
-            <GlossyButton
-              title={stageIdx < 3 ? "Next Stage" : "Complete & Rate"}
-              variant="blue"
-              size="md"
-              loading={isCompleting}
-              rightIcon="chevron-forward"
-              onPress={async () => {
-                if (stageIdx < 3) {
-                  handleStageSelect(stageIdx + 1);
-                  playMotionSound("confirm");
-                  return;
-                }
-                if (isCompleting) return;
-                setIsCompleting(true);
-                try {
-                  if (liveBooking && liveBooking.status !== "Completed") {
-                    await updateBookingStatusAsync(liveBooking.id, "Completed");
-                  }
-                  setCelebrateTick((t) => t + 1);
-                  showIsland({
-                    title: "Job Completed!",
-                    subtitle: "Rate your pro & release payment",
-                    tone: "reward",
-                  });
-                  router.replace(
-                    `/booking/rate?bookingId=${encodeURIComponent(liveBooking?.id || "")}` as any
-                  );
-                } catch (err) {
-                  showIsland({
-                    title: "Could Not Complete",
-                    subtitle:
-                      err instanceof Error
-                        ? err.message
-                        : "Please try marking the job completed again.",
-                    tone: "warning",
-                  });
-                } finally {
-                  setIsCompleting(false);
+              leftIcon={
+                canCustomerCancel
+                  ? "close-circle-outline"
+                  : "shield-checkmark-outline"
+              }
+              onPress={() => {
+                if (canCustomerCancel) {
+                  setShowCancelModal(true);
+                } else {
+                  setShowSafety(true);
                 }
               }}
             />
+          </View>
+          <View style={{ flex: 0.58, minWidth: 0 }}>
+            {role === "artisan" ? (
+              <GlossyButton
+                title={
+                  stageIdx < 3
+                    ? `Mark ${STAGES[stageIdx + 1].label}`
+                    : "Enter PIN & Complete"
+                }
+                variant="blue"
+                size="md"
+                rightIcon={
+                  stageIdx < 3
+                    ? "chevron-forward"
+                    : "shield-checkmark-outline"
+                }
+                onPress={() => {
+                  if (stageIdx < 3) {
+                    handleStageSelect(stageIdx + 1);
+                    playMotionSound("confirm");
+                  } else {
+                    setShowPinModal(true);
+                  }
+                }}
+              />
+            ) : isCustomerUnpaid ? (
+              <GlossyButton
+                title="Pay Escrow Now"
+                variant="blue"
+                size="md"
+                loading={isPaying}
+                leftIcon="card-outline"
+                onPress={async () => {
+                  if (!liveBooking || isPaying) return;
+                  setIsPaying(true);
+                  try {
+                    const res = await payBookingEscrow(liveBooking.id, "card");
+                    showIsland({
+                      title: res.isPaid
+                        ? "Escrow Funded!"
+                        : "Payment Still Pending",
+                      subtitle: res.isPaid
+                        ? "Your booking is now protected"
+                        : "Complete checkout in browser to fund escrow",
+                      tone: res.isPaid ? "reward" : "warning",
+                    });
+                  } catch (err) {
+                    showIsland({
+                      title: "Payment Error",
+                      subtitle:
+                        err instanceof Error
+                          ? err.message
+                          : "Could not launch checkout.",
+                      tone: "warning",
+                    });
+                  } finally {
+                    setIsPaying(false);
+                  }
+                }}
+              />
+            ) : liveBooking?.status === "In Progress" ||
+              liveBooking?.status === "Completed" ? (
+              <GlossyButton
+                title={
+                  liveBooking.status === "Completed"
+                    ? "Rate Your Pro"
+                    : "Complete & Rate"
+                }
+                variant="blue"
+                size="md"
+                loading={isCompleting}
+                rightIcon="chevron-forward"
+                onPress={async () => {
+                  if (isCompleting) return;
+                  setIsCompleting(true);
+                  try {
+                    if (liveBooking && liveBooking.status !== "Completed") {
+                      await updateBookingStatusAsync(
+                        liveBooking.id,
+                        "Completed"
+                      );
+                    }
+                    setCelebrateTick((t) => t + 1);
+                    showIsland({
+                      title: "Job Completed!",
+                      subtitle: "Rate your pro & confirm escrow payout",
+                      tone: "reward",
+                    });
+                    router.replace(
+                      `/booking/rate?bookingId=${encodeURIComponent(liveBooking?.id || "")}` as any
+                    );
+                  } catch (err) {
+                    showIsland({
+                      title: "Could Not Complete",
+                      subtitle:
+                        err instanceof Error
+                          ? err.message
+                          : "Please try marking the job completed again.",
+                      tone: "warning",
+                    });
+                  } finally {
+                    setIsCompleting(false);
+                  }
+                }}
+              />
+            ) : (
+              <GlossyButton
+                title="View Booking Details"
+                variant="blue"
+                size="md"
+                rightIcon="chevron-forward"
+                onPress={() =>
+                  router.push(
+                    `/job/${encodeURIComponent(liveBooking?.id || artisan.id)}` as any
+                  )
+                }
+              />
+            )}
           </View>
         </View>
       </View>
@@ -399,8 +566,42 @@ export default function LiveBookingTrackingScreen() {
       <SafetyToolkitModal
         visible={showSafety}
         artisanName={artisan.name}
-        securityPin={displayPin}
+        securityPin={displayPin || undefined}
         onClose={() => setShowSafety(false)}
+      />
+
+      <CancelBookingModal
+        visible={showCancelModal}
+        artisanName={artisan.name}
+        onClose={() => setShowCancelModal(false)}
+        onConfirmCancel={(reason) => {
+          if (liveBooking) {
+            cancelBooking(liveBooking.id, reason);
+          }
+          setShowCancelModal(false);
+          router.replace("/(tabs)/jobs");
+        }}
+      />
+
+      <JobCompletionModal
+        visible={showPinModal}
+        jobTitle={liveBooking?.service || "Service Job"}
+        clientName={liveBooking?.clientName || "Client"}
+        expectedPin={liveBooking?.securityPin}
+        onClose={() => setShowPinModal(false)}
+        onVerifyPin={async (pin) => {
+          if (!liveBooking) return;
+          await verifyBookingPinAsync(liveBooking.id, pin);
+        }}
+        onSuccessCompletion={() => {
+          setShowPinModal(false);
+          setCelebrateTick((t) => t + 1);
+          showIsland({
+            title: "Job Completed!",
+            subtitle: "Handshake PIN verified",
+            tone: "reward",
+          });
+        }}
       />
     </View>
   );

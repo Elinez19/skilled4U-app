@@ -1,5 +1,6 @@
 import {
   CustomQuoteModal,
+  JobCompletionModal,
   JobStatusActionModal,
   SafetyToolkitModal,
 } from "@/components/modals";
@@ -14,7 +15,18 @@ import { colors, shadows } from "@/constants/theme";
 import { useBookingFlow } from "@/context/BookingFlowContext";
 import { useMarketplace } from "@/context/MarketplaceContext";
 import { ARTISAN_JOB_REQUESTS, ARTISANS } from "@/data/artisans";
+import {
+  useBookingAdjustments,
+  useCreateBookingAdjustmentMutation,
+  useRespondBookingAdjustmentMutation,
+} from "@/hooks/useBookings";
+import {
+  useAcceptJobQuoteMutation,
+  useJobPosting,
+  useSubmitJobQuoteMutation,
+} from "@/hooks/useJobPostings";
 import { useSavedItems } from "@/hooks/useSavedItems";
+import { resolveMediaUrl } from "@/lib/apiClient";
 import { useDynamicIsland } from "@/motion/DynamicIslandContext";
 import { triggerLightHaptic, triggerSelectionHaptic } from "@/motion/haptics";
 import { playMotionSound } from "@/motion/sounds";
@@ -23,18 +35,17 @@ import { LinearGradient as ExpoLinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useMemo, useState } from "react";
 import {
-  Dimensions,
   Image,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, LinearGradient, Path, Stop } from "react-native-svg";
-
-const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
 const TIMELINE_STEPS = ["Posted", "Matched", "En Route", "Completed"];
 
@@ -43,6 +54,7 @@ const TIMELINE_STEPS = ["Posted", "Matched", "En Route", "Completed"];
 export default function JobDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { width: SCREEN_WIDTH } = useWindowDimensions();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const { showIsland } = useDynamicIsland();
   const { startBooking } = useBookingFlow();
@@ -57,6 +69,8 @@ export default function JobDetailScreen() {
     appliedJobIds,
     applyToJobLead,
     updateBookingStatus,
+    updateBookingStatusAsync,
+    verifyBookingPinAsync,
     cancelBooking,
     payBookingEscrow,
     savedAddress,
@@ -69,7 +83,55 @@ export default function JobDetailScreen() {
     [bookings, id]
   );
 
+  const isJobPostingId = Boolean(id && id.startsWith("jp_"));
+  const jobPostingQuery = useJobPosting(
+    id,
+    isAuthenticated && isJobPostingId
+  );
+  const liveJobPosting = jobPostingQuery.data ?? null;
+  const submitQuoteMutation = useSubmitJobQuoteMutation();
+  const acceptQuoteMutation = useAcceptJobQuoteMutation();
+
+  const adjustmentsQuery = useBookingAdjustments(
+    linkedBooking?.id,
+    isAuthenticated && Boolean(linkedBooking?.isLiveApi)
+  );
+  const createAdjustmentMutation = useCreateBookingAdjustmentMutation();
+  const respondAdjustmentMutation = useRespondBookingAdjustmentMutation();
+  const bookingAdjustments = adjustmentsQuery.data ?? [];
+
   const job = useMemo(() => {
+    if (liveJobPosting) {
+      const base = ARTISAN_JOB_REQUESTS[0];
+      const firstPhoto = liveJobPosting.photos?.[0]
+        ? resolveMediaUrl(liveJobPosting.photos[0])
+        : null;
+      return {
+        ...base,
+        id: liveJobPosting.id,
+        title: liveJobPosting.title,
+        serviceType: liveJobPosting.trade,
+        budget: `₦${liveJobPosting.budgetMin.toLocaleString()} – ₦${liveJobPosting.budgetMax.toLocaleString()}`,
+        budgetNumeric: liveJobPosting.budgetMax,
+        distance: liveJobPosting.distance || "Nearby",
+        postedAgo: new Date(liveJobPosting.createdAt).toLocaleDateString(
+          "en-US",
+          { month: "short", day: "numeric" }
+        ),
+        description: liveJobPosting.description,
+        image: firstPhoto ? { uri: firstPhoto } : images.featuredSinkPipes,
+        detailImage: firstPhoto ? { uri: firstPhoto } : images.jobSinkRepair,
+        client: {
+          ...base.client,
+          name: liveJobPosting.clientName,
+        },
+        requirements:
+          liveJobPosting.requirements.length > 0
+            ? liveJobPosting.requirements
+            : base.requirements,
+      };
+    }
+
     const staticMatch = ARTISAN_JOB_REQUESTS.find((j) => j.id === id);
     if (staticMatch) return staticMatch;
 
@@ -97,7 +159,7 @@ export default function JobDetailScreen() {
     }
 
     return ARTISAN_JOB_REQUESTS[0];
-  }, [id, linkedBooking]);
+  }, [id, linkedBooking, liveJobPosting]);
 
   const matchedArtisan = useMemo(() => {
     const pool = artisans.length > 0 ? artisans : ARTISANS;
@@ -134,9 +196,14 @@ export default function JobDetailScreen() {
 
   const [selectedMediaIdx, setSelectedMediaIdx] = useState(0);
   const [showCustomQuote, setShowCustomQuote] = useState(false);
+  const [quoteModalMode, setQuoteModalMode] = useState<"quote" | "adjustment">(
+    "quote"
+  );
   const [showStatusModal, setShowStatusModal] = useState(false);
+  const [showCompletionModal, setShowCompletionModal] = useState(false);
   const [showSafetyModal, setShowSafetyModal] = useState(false);
   const [isPayingEscrow, setIsPayingEscrow] = useState(false);
+  const [acceptingQuoteId, setAcceptingQuoteId] = useState<string | null>(null);
   const [celebrateTick, setCelebrateTick] = useState(0);
 
   const isUnpaidLiveBooking = Boolean(
@@ -191,9 +258,19 @@ export default function JobDetailScreen() {
     }
   }, [isApprovalLocked, openPendingApprovalModal]);
 
-  const platformFee = Math.round(job.budgetNumeric * 0.1);
-  const artisanNetPayout = job.budgetNumeric - platformFee;
-  const customerTotal = job.budgetNumeric + 1500;
+  const platformFee =
+    linkedBooking?.pricingBreakdown?.platformFee ??
+    Math.round(job.budgetNumeric * 0.1);
+  const artisanNetPayout =
+    linkedBooking?.pricingBreakdown?.artisanPayout ??
+    job.budgetNumeric - platformFee;
+  // Live bookings already store the authoritative server total (including call-out fee)
+  const customerTotal = linkedBooking
+    ? linkedBooking.priceNumeric
+    : job.budgetNumeric + 1500;
+  const visibleCustomerPin =
+    !isArtisan && linkedBooking?.securityPin ? linkedBooking.securityPin : null;
+  const trackingTargetId = linkedBooking?.id || matchedArtisan.id;
 
   const activeTimelineIdx =
     linkedBooking?.status === "Completed"
@@ -229,11 +306,31 @@ export default function JobDetailScreen() {
     Z
   `;
 
-  const handleArtisanAccept = () => {
+  const handleArtisanAccept = async () => {
     if (isApprovalLocked) {
       openPendingApprovalModal(
         "You cannot apply for jobs until an admin approves your artisan application."
       );
+      return;
+    }
+    if (linkedBooking?.isLiveApi && linkedBooking.status === "Pending") {
+      try {
+        await updateBookingStatusAsync(linkedBooking.id, "Confirmed");
+        setCelebrateTick((t) => t + 1);
+        showIsland({
+          title: "Booking Accepted!",
+          subtitle: `${linkedBooking.service} confirmed for ${linkedBooking.clientName}`,
+          badgeText: linkedBooking.price,
+          tone: "reward",
+        });
+      } catch (err) {
+        showIsland({
+          title: "Could Not Accept",
+          subtitle:
+            err instanceof Error ? err.message : "Please refresh and try again.",
+          tone: "warning",
+        });
+      }
       return;
     }
     applyToJobLead(job.id, job.title, job.budgetNumeric, job.client.name);
@@ -372,24 +469,25 @@ export default function JobDetailScreen() {
             </View>
 
             <View className="flex-row items-center gap-2">
-              {/* Role Preview Toggle so both Artisan & Customer views are 1 tap away */}
-              <Pressable
-                onPress={() => {
-                  triggerSelectionHaptic();
-                  playMotionSound("tick");
-                  setRole(isArtisan ? "customer" : "artisan");
-                }}
-                style={styles.rolePillBtn}
-              >
-                <Ionicons
-                  name="swap-horizontal"
-                  size={13}
-                  color={colors.brand.royal}
-                />
-                <Text style={styles.rolePillText}>
-                  {isArtisan ? "Artisan" : "Client"}
-                </Text>
-              </Pressable>
+              {!isAuthenticated ? (
+                <Pressable
+                  onPress={() => {
+                    triggerSelectionHaptic();
+                    playMotionSound("tick");
+                    setRole(isArtisan ? "customer" : "artisan");
+                  }}
+                  style={styles.rolePillBtn}
+                >
+                  <Ionicons
+                    name="swap-horizontal"
+                    size={13}
+                    color={colors.brand.royal}
+                  />
+                  <Text style={styles.rolePillText}>
+                    {isArtisan ? "Artisan" : "Client"}
+                  </Text>
+                </Pressable>
+              ) : null}
 
               <Pressable
                 onPress={() => {
@@ -443,7 +541,9 @@ export default function JobDetailScreen() {
               primaryLabel={isArtisan ? "Navigate" : "Track Live"}
               primaryIcon="navigate"
               onPrimaryPress={() =>
-                router.push(`/booking-tracking/${matchedArtisan.id}` as any)
+                router.push(
+                  `/booking-tracking/${encodeURIComponent(trackingTargetId)}` as any
+                )
               }
               options={
                 isArtisan
@@ -457,10 +557,29 @@ export default function JobDetailScreen() {
                       },
                       {
                         id: "quote",
-                        label: "Send Custom Quote",
-                        subtitle: "Adjust labor & materials",
+                        label:
+                          linkedBooking?.isLiveApi &&
+                          (linkedBooking.status === "Arrived" ||
+                            linkedBooking.status === "In Progress")
+                            ? "Request On-Site Add-On"
+                            : "Send Custom Quote",
+                        subtitle:
+                          linkedBooking?.isLiveApi &&
+                          (linkedBooking.status === "Arrived" ||
+                            linkedBooking.status === "In Progress")
+                            ? "Propose extra parts or labor"
+                            : "Adjust labor & materials",
                         icon: "pricetag-outline",
-                        onPress: () => setShowCustomQuote(true),
+                        onPress: () => {
+                          setQuoteModalMode(
+                            linkedBooking?.isLiveApi &&
+                              (linkedBooking.status === "Arrived" ||
+                                linkedBooking.status === "In Progress")
+                              ? "adjustment"
+                              : "quote"
+                          );
+                          setShowCustomQuote(true);
+                        },
                       },
                       {
                         id: "status",
@@ -515,36 +634,42 @@ export default function JobDetailScreen() {
                       {
                         id: "safety",
                         label: "Safety Shield & PIN",
-                        subtitle: "Handshake PIN 4921",
+                        subtitle: visibleCustomerPin
+                          ? `Handshake PIN ${visibleCustomerPin}`
+                          : "Escrow & safety protection",
                         icon: "shield-checkmark-outline",
                         onPress: () => setShowSafetyModal(true),
                       },
-                      {
-                        id: "alert",
-                        label: "Simulate Arrival Alert",
-                        subtitle: "Preview live arrival modal",
-                        icon: "notifications-outline",
-                        onPress: () =>
-                          triggerLiveAlert({
-                            id: `al-${Date.now()}`,
-                            eyebrow: "LIVE ARRIVAL ALERT",
-                            title: `${matchedArtisan.name} Has Arrived!`,
-                            message: `Your ${matchedArtisan.trade.toLowerCase()} is outside ${savedAddress}. Share your Handshake PIN to start protected work.`,
-                            badgeText: job.title,
-                            securityPin: linkedBooking?.securityPin || "4921",
-                            avatar: matchedArtisan.avatarSource,
-                            primaryLabel: "Open Live Tracker",
-                            primaryRoute: `/booking-tracking/${matchedArtisan.id}`,
-                            secondaryLabel: "Close",
-                          }),
-                      },
+                      ...(!isAuthenticated
+                        ? [
+                            {
+                              id: "alert",
+                              label: "Simulate Arrival Alert",
+                              subtitle: "Preview live arrival modal",
+                              icon: "notifications-outline" as const,
+                              onPress: () =>
+                                triggerLiveAlert({
+                                  id: `al-${Date.now()}`,
+                                  eyebrow: "LIVE ARRIVAL ALERT",
+                                  title: `${matchedArtisan.name} Has Arrived!`,
+                                  message: `Your ${matchedArtisan.trade.toLowerCase()} is outside ${savedAddress}. Share your Handshake PIN only after work is completed.`,
+                                  badgeText: job.title,
+                                  securityPin: visibleCustomerPin ?? undefined,
+                                  avatar: matchedArtisan.avatarSource,
+                                  primaryLabel: "Open Live Tracker",
+                                  primaryRoute: `/booking-tracking/${encodeURIComponent(trackingTargetId)}`,
+                                  secondaryLabel: "Close",
+                                }),
+                            },
+                          ]
+                        : []),
                     ]
               }
             />
           </View>
 
           <Text style={styles.addressText}>
-            {linkedBooking?.address || savedAddress}
+            {liveJobPosting?.address || linkedBooking?.address || savedAddress}
           </Text>
 
           <View className="flex-row items-center justify-between mt-1.5 mb-5">
@@ -641,7 +766,9 @@ export default function JobDetailScreen() {
             <Text style={styles.sectionHeading}>Job Progress</Text>
             <Pressable
               onPress={() =>
-                router.push(`/booking-tracking/${matchedArtisan.id}` as any)
+                router.push(
+                  `/booking-tracking/${encodeURIComponent(trackingTargetId)}` as any
+                )
               }
             >
               <Text style={styles.seeAllLink}>Live Tracker »</Text>
@@ -722,16 +849,68 @@ export default function JobDetailScreen() {
                   </Text>
                 </View>
               </>
+            ) : linkedBooking?.pricingBreakdown ? (
+              <>
+                <View style={styles.costRow}>
+                  <Text style={styles.costMuted}>Base Labor</Text>
+                  <Text style={styles.costVal}>
+                    ₦{linkedBooking.pricingBreakdown.baseLabor.toLocaleString()}
+                  </Text>
+                </View>
+                <View style={styles.costRow}>
+                  <Text style={styles.costMuted}>Call-Out &amp; Inspection</Text>
+                  <Text style={styles.costVal}>
+                    ₦{linkedBooking.pricingBreakdown.diagnosticFee.toLocaleString()}
+                  </Text>
+                </View>
+                {linkedBooking.pricingBreakdown.expressFee > 0 ? (
+                  <View style={styles.costRow}>
+                    <Text style={styles.costMuted}>Express Dispatch</Text>
+                    <Text style={styles.costVal}>
+                      ₦{linkedBooking.pricingBreakdown.expressFee.toLocaleString()}
+                    </Text>
+                  </View>
+                ) : null}
+                {linkedBooking.pricingBreakdown.materialsAllowance > 0 ? (
+                  <View style={styles.costRow}>
+                    <Text style={styles.costMuted}>Materials Allowance</Text>
+                    <Text style={styles.costVal}>
+                      ₦{linkedBooking.pricingBreakdown.materialsAllowance.toLocaleString()}
+                    </Text>
+                  </View>
+                ) : null}
+                {linkedBooking.pricingBreakdown.promoDiscount > 0 ? (
+                  <View style={styles.costRow}>
+                    <Text style={styles.costMuted}>
+                      Promo ({linkedBooking.pricingBreakdown.promoCode})
+                    </Text>
+                    <Text style={styles.costVal}>
+                      -₦{linkedBooking.pricingBreakdown.promoDiscount.toLocaleString()}
+                    </Text>
+                  </View>
+                ) : null}
+                <View style={styles.costDivider} />
+                <View style={styles.costRow}>
+                  <Text style={styles.costTotalLabel}>Total Protected</Text>
+                  <Text style={styles.costTotalVal}>
+                    ₦{customerTotal.toLocaleString()}
+                  </Text>
+                </View>
+              </>
             ) : (
               <>
                 <View style={styles.costRow}>
-                  <Text style={styles.costMuted}>Estimated Labor</Text>
+                  <Text style={styles.costMuted}>
+                    {linkedBooking ? "Agreed Service Total" : "Estimated Labor"}
+                  </Text>
                   <Text style={styles.costVal}>{job.budget}</Text>
                 </View>
-                <View style={styles.costRow}>
-                  <Text style={styles.costMuted}>Call-Out & Inspection</Text>
-                  <Text style={styles.costVal}>₦1,500</Text>
-                </View>
+                {!linkedBooking ? (
+                  <View style={styles.costRow}>
+                    <Text style={styles.costMuted}>Call-Out &amp; Inspection</Text>
+                    <Text style={styles.costVal}>₦1,500</Text>
+                  </View>
+                ) : null}
                 <View style={styles.costRow}>
                   <Text style={styles.costMuted}>Escrow Protection</Text>
                   <Text style={styles.costVal}>Included</Text>
@@ -807,6 +986,200 @@ export default function JobDetailScreen() {
           </Pressable>
 
           {/* ============================================================
+              8B. PHASE 3 — LIVE ARTISAN QUOTES (On Customer Job Postings)
+             ============================================================ */}
+          {liveJobPosting ? (
+            <View style={{ marginBottom: 16 }}>
+              <View className="flex-row items-center justify-between mb-2.5">
+                <Text style={styles.sectionHeading}>
+                  {isArtisan
+                    ? "Your Submitted Quote"
+                    : `Artisan Quotes (${liveJobPosting.quotes.length})`}
+                </Text>
+                <Text style={styles.seeAllLink}>
+                  {liveJobPosting.status.toUpperCase()}
+                </Text>
+              </View>
+
+              {liveJobPosting.quotes.length === 0 ? (
+                <View style={styles.whiteCard}>
+                  <Text style={styles.aboutText}>
+                    {isArtisan
+                      ? "You haven't submitted a quote on this job yet. Tap 'Send Quote' below to send your itemized labor and materials proposal."
+                      : "Verified artisans near you have been notified. Quotes will appear here as they respond."}
+                  </Text>
+                </View>
+              ) : (
+                liveJobPosting.quotes.map((q) => (
+                  <View key={q.id} style={styles.whiteCard}>
+                    <View className="flex-row items-center justify-between mb-2">
+                      <View className="flex-1 mr-2">
+                        <Text style={styles.counterName}>{q.artisanName}</Text>
+                        <Text style={styles.counterSub}>
+                          {q.artisanTrade} • ★ {q.artisanRating.toFixed(1)} •{" "}
+                          {q.estimatedDuration}
+                        </Text>
+                      </View>
+                      <Text style={styles.costTotalVal}>
+                        ₦{q.totalAmount.toLocaleString()}
+                      </Text>
+                    </View>
+                    <View style={styles.costRow}>
+                      <Text style={styles.costMuted}>Labor</Text>
+                      <Text style={styles.costVal}>
+                        ₦{q.laborFee.toLocaleString()}
+                      </Text>
+                    </View>
+                    <View style={styles.costRow}>
+                      <Text style={styles.costMuted}>Materials</Text>
+                      <Text style={styles.costVal}>
+                        ₦{q.materialsFee.toLocaleString()}
+                      </Text>
+                    </View>
+                    {q.note ? (
+                      <Text style={[styles.aboutText, { marginTop: 6 }]}>
+                        {q.note}
+                      </Text>
+                    ) : null}
+
+                    {!isArtisan &&
+                    liveJobPosting.status === "open" &&
+                    q.status === "pending" ? (
+                      <View style={{ marginTop: 12 }}>
+                        <GlossyButton
+                          title={`Accept Quote & Fund Escrow • ₦${q.totalAmount.toLocaleString()}`}
+                          variant="blue"
+                          size="sm"
+                          loading={acceptingQuoteId === q.id}
+                          onPress={async () => {
+                            if (acceptingQuoteId) return;
+                            setAcceptingQuoteId(q.id);
+                            try {
+                              const accepted =
+                                await acceptQuoteMutation.mutateAsync({
+                                  postingId: liveJobPosting.id,
+                                  payload: {
+                                    quoteId: q.id,
+                                    timezoneOffsetMinutes:
+                                      -new Date().getTimezoneOffset(),
+                                  },
+                                });
+                              const payRes = await payBookingEscrow(
+                                accepted.booking.id,
+                                "card"
+                              );
+                              setCelebrateTick((t) => t + 1);
+                              showIsland({
+                                title: payRes.isPaid
+                                  ? "Quote Accepted & Funded!"
+                                  : "Quote Accepted — Pay Escrow",
+                                subtitle: `${q.artisanName} assigned (${accepted.booking.bookingCode})`,
+                                tone: payRes.isPaid ? "reward" : "info",
+                              });
+                              router.replace(
+                                `/job/${encodeURIComponent(accepted.booking.id)}` as any
+                              );
+                            } catch (err) {
+                              showIsland({
+                                title: "Could Not Accept Quote",
+                                subtitle:
+                                  err instanceof Error
+                                    ? err.message
+                                    : "Please try again.",
+                                tone: "warning",
+                              });
+                            } finally {
+                              setAcceptingQuoteId(null);
+                            }
+                          }}
+                        />
+                      </View>
+                    ) : (
+                      <View style={{ marginTop: 8 }}>
+                        <Text style={styles.seeAllLink}>
+                          Status: {q.status.toUpperCase()}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                ))
+              )}
+            </View>
+          ) : null}
+
+          {/* ============================================================
+              8C. PHASE 2 — ON-SITE SCOPE ADJUSTMENTS / CHANGE ORDERS
+             ============================================================ */}
+          {bookingAdjustments.length > 0 && linkedBooking ? (
+            <View style={{ marginBottom: 16 }}>
+              <Text style={[styles.sectionHeading, { marginBottom: 10 }]}>
+                On-Site Scope Adjustments ({bookingAdjustments.length})
+              </Text>
+              {bookingAdjustments.map((adj) => (
+                <View key={adj.id} style={styles.whiteCard}>
+                  <View className="flex-row items-center justify-between mb-1">
+                    <Text style={styles.counterName}>
+                      +₦{adj.deltaAmount.toLocaleString()} Add-On
+                    </Text>
+                    <Text style={styles.seeAllLink}>
+                      {adj.status.toUpperCase()}
+                    </Text>
+                  </View>
+                  <Text style={styles.aboutText}>{adj.reason}</Text>
+                  <Text style={[styles.costMuted, { marginTop: 4 }]}>
+                    Labor: ₦{adj.extraLabor.toLocaleString()} • Materials: ₦
+                    {adj.extraMaterials.toLocaleString()}
+                  </Text>
+                  {!isArtisan && adj.status === "pending" ? (
+                    <View className="flex-row gap-2.5 mt-3">
+                      <View style={{ flex: 1 }}>
+                        <GlossyButton
+                          title="Approve Add-On"
+                          variant="blue"
+                          size="sm"
+                          loading={respondAdjustmentMutation.isPending}
+                          onPress={async () => {
+                            await respondAdjustmentMutation.mutateAsync({
+                              bookingId: linkedBooking.id,
+                              adjustmentId: adj.id,
+                              action: "approve",
+                            });
+                            showIsland({
+                              title: "Adjustment Approved",
+                              subtitle: `Booking total updated by +₦${adj.deltaAmount.toLocaleString()}`,
+                              tone: "success",
+                            });
+                          }}
+                        />
+                      </View>
+                      <View style={{ flex: 0.7 }}>
+                        <GlossyButton
+                          title="Decline"
+                          variant="whiteBlue"
+                          size="sm"
+                          disabled={respondAdjustmentMutation.isPending}
+                          onPress={async () => {
+                            await respondAdjustmentMutation.mutateAsync({
+                              bookingId: linkedBooking.id,
+                              adjustmentId: adj.id,
+                              action: "reject",
+                            });
+                            showIsland({
+                              title: "Adjustment Declined",
+                              subtitle: "Original agreed price remains unchanged",
+                              tone: "info",
+                            });
+                          }}
+                        />
+                      </View>
+                    </View>
+                  ) : null}
+                </View>
+              ))}
+            </View>
+          ) : null}
+
+          {/* ============================================================
               9. HANDSHAKE PIN & SAFETY PROTECTION CARD
              ============================================================ */}
           <Pressable
@@ -823,18 +1196,22 @@ export default function JobDetailScreen() {
               </View>
               <View className="flex-1">
                 <Text style={styles.safetyTitle}>
-                  Safe Pay & Handshake PIN Protection
+                  Safe Pay &amp; Handshake PIN Protection
                 </Text>
                 <Text style={styles.safetySub}>
-                  Funds release only after 4-digit PIN verification
+                  {isArtisan
+                    ? "Ask the client for their 4-digit PIN once the work is complete"
+                    : "Share your 4-digit PIN only after the job is completed"}
                 </Text>
               </View>
             </View>
-            <View style={styles.pinPill}>
-              <Text style={styles.pinPillText}>
-                {linkedBooking?.securityPin || "4921"}
-              </Text>
-            </View>
+            {visibleCustomerPin ? (
+              <View style={styles.pinPill}>
+                <Text selectable style={styles.pinPillText}>
+                  {visibleCustomerPin}
+                </Text>
+              </View>
+            ) : null}
           </Pressable>
 
           {/* Customer Unpaid Escrow CTA */}
@@ -948,20 +1325,40 @@ export default function JobDetailScreen() {
           <GlossySplitDropdown
             primaryLabel={
               isArtisan
-                ? isApplied
-                  ? "Update Stage"
-                  : "Accept Job"
-                : isUnpaidLiveBooking
-                  ? isPayingEscrow
-                    ? "Opening..."
-                    : "Pay Escrow"
-                  : "Book Service"
+                ? liveJobPosting
+                  ? liveJobPosting.hasSubmittedQuote
+                    ? "Update Quote"
+                    : "Send Quote"
+                  : linkedBooking?.isLiveApi
+                    ? linkedBooking.status === "Pending"
+                      ? "Accept Booking"
+                      : linkedBooking.status === "In Progress"
+                        ? "Complete w/ PIN"
+                        : "Update Stage"
+                    : isApplied
+                      ? "Update Stage"
+                      : "Accept Job"
+                : liveJobPosting
+                  ? liveJobPosting.bookingId
+                    ? "Open Booking"
+                    : "Compare Quotes"
+                  : isUnpaidLiveBooking
+                    ? isPayingEscrow
+                      ? "Opening..."
+                      : "Pay Escrow"
+                    : "Book Service"
             }
             primaryIcon={
               isArtisan
-                ? isApplied
-                  ? "layers-outline"
-                  : "checkmark-circle-outline"
+                ? liveJobPosting
+                  ? "pricetag-outline"
+                  : linkedBooking?.status === "In Progress"
+                    ? "shield-checkmark-outline"
+                    : isApplied ||
+                        (linkedBooking?.isLiveApi &&
+                          linkedBooking.status !== "Pending")
+                      ? "layers-outline"
+                      : "checkmark-circle-outline"
                 : isUnpaidLiveBooking
                   ? "card-outline"
                   : "arrow-forward"
@@ -970,10 +1367,33 @@ export default function JobDetailScreen() {
             alignMenu="right"
             onPrimaryPress={() => {
               if (isArtisan) {
-                if (isApplied) {
+                if (liveJobPosting) {
+                  setQuoteModalMode("quote");
+                  setShowCustomQuote(true);
+                } else if (linkedBooking?.isLiveApi) {
+                  if (linkedBooking.status === "Pending") {
+                    void handleArtisanAccept();
+                  } else if (linkedBooking.status === "In Progress") {
+                    setShowCompletionModal(true);
+                  } else {
+                    setShowStatusModal(true);
+                  }
+                } else if (isApplied) {
                   setShowStatusModal(true);
                 } else {
-                  handleArtisanAccept();
+                  void handleArtisanAccept();
+                }
+              } else if (liveJobPosting) {
+                if (liveJobPosting.bookingId) {
+                  router.push(
+                    `/job/${encodeURIComponent(liveJobPosting.bookingId)}` as any
+                  );
+                } else {
+                  showIsland({
+                    title: `${liveJobPosting.quotes.length} Quote(s) Received`,
+                    subtitle: "Scroll up to compare and accept an artisan quote",
+                    tone: "info",
+                  });
                 }
               } else if (isUnpaidLiveBooking) {
                 void handlePayLinkedBooking();
@@ -1026,7 +1446,9 @@ export default function JobDetailScreen() {
                       subtitle: "View artisan ETA",
                       icon: "navigate-outline",
                       onPress: () =>
-                        router.push(`/booking-tracking/${matchedArtisan.id}` as any),
+                        router.push(
+                          `/booking-tracking/${encodeURIComponent(trackingTargetId)}` as any
+                        ),
                     },
                     {
                       id: "artisan",
@@ -1092,8 +1514,78 @@ export default function JobDetailScreen() {
         visible={showCustomQuote}
         job={job}
         onClose={() => setShowCustomQuote(false)}
-        onSubmitQuote={(quote) => {
+        onSubmitQuote={async (quote) => {
           const total = quote.laborFee + quote.materialsFee;
+
+          if (
+            isAuthenticated &&
+            quoteModalMode === "adjustment" &&
+            linkedBooking?.isLiveApi
+          ) {
+            try {
+              await createAdjustmentMutation.mutateAsync({
+                bookingId: linkedBooking.id,
+                payload: {
+                  reason:
+                    quote.note.trim() ||
+                    "Additional on-site labor or replacement parts required",
+                  extraLabor: quote.laborFee,
+                  extraMaterials: quote.materialsFee,
+                },
+              });
+              setCelebrateTick((t) => t + 1);
+              showIsland({
+                title: "On-Site Add-On Sent!",
+                subtitle: `Client notified to approve +₦${total.toLocaleString()}`,
+                tone: "reward",
+              });
+            } catch (err) {
+              showIsland({
+                title: "Add-On Failed",
+                subtitle:
+                  err instanceof Error
+                    ? err.message
+                    : "Could not submit on-site adjustment.",
+                tone: "warning",
+              });
+            }
+            setShowCustomQuote(false);
+            return;
+          }
+
+          if (isAuthenticated && liveJobPosting) {
+            try {
+              await submitQuoteMutation.mutateAsync({
+                postingId: liveJobPosting.id,
+                payload: {
+                  laborFee: quote.laborFee,
+                  materialsFee: quote.materialsFee,
+                  estimatedDuration: quote.duration,
+                  warrantyDays: 14,
+                  note: quote.note,
+                },
+              });
+              setCelebrateTick((t) => t + 1);
+              showIsland({
+                title: "Quote Sent to Client!",
+                subtitle: `${liveJobPosting.clientName} notified`,
+                badgeText: `₦${total.toLocaleString()}`,
+                tone: "reward",
+              });
+            } catch (err) {
+              showIsland({
+                title: "Quote Failed",
+                subtitle:
+                  err instanceof Error
+                    ? err.message
+                    : "Could not submit quote.",
+                tone: "warning",
+              });
+            }
+            setShowCustomQuote(false);
+            return;
+          }
+
           applyToJobLead(job.id, job.title, total, job.client.name);
           setCelebrateTick((t) => t + 1);
           showIsland({
@@ -1127,25 +1619,24 @@ export default function JobDetailScreen() {
           });
         }}
         onRequestCompletionCode={() => {
+          setShowStatusModal(false);
           if (linkedBooking) {
-            updateBookingStatus(linkedBooking.id, "Completed");
+            setShowCompletionModal(true);
           }
-          setCelebrateTick((t) => t + 1);
-          showIsland({
-            title: "Job Completed!",
-            subtitle: "Payment released to Wallet",
-            badgeText: `+₦${artisanNetPayout.toLocaleString()}`,
-            tone: "reward",
-          });
         }}
-        onCallClient={() =>
-          showIsland({
-            title: `Calling ${job.client.name}...`,
-            subtitle: "+234 812 345 6789",
-            icon: "call",
-            tone: "info",
-          })
-        }
+        onCallClient={() => {
+          const phone = linkedBooking?.clientPhone?.trim();
+          if (phone) {
+            void Linking.openURL(`tel:${phone.replace(/\s+/g, "")}`);
+          } else {
+            showIsland({
+              title: "Phone Unavailable",
+              subtitle: "Use in-app messaging to contact the client",
+              icon: "chatbubble-ellipses",
+              tone: "info",
+            });
+          }
+        }}
         onChatClient={() =>
           router.push({
             pathname: "/(tabs)/support",
@@ -1159,10 +1650,32 @@ export default function JobDetailScreen() {
         }
       />
 
+      <JobCompletionModal
+        visible={showCompletionModal}
+        jobTitle={linkedBooking?.service || job.title}
+        clientName={linkedBooking?.clientName || job.client.name}
+        expectedPin={linkedBooking?.securityPin}
+        onClose={() => setShowCompletionModal(false)}
+        onVerifyPin={async (pin) => {
+          if (!linkedBooking) return;
+          await verifyBookingPinAsync(linkedBooking.id, pin);
+        }}
+        onSuccessCompletion={() => {
+          setShowCompletionModal(false);
+          setCelebrateTick((t) => t + 1);
+          showIsland({
+            title: "Job Completed!",
+            subtitle: "Handshake PIN verified",
+            badgeText: `+₦${artisanNetPayout.toLocaleString()}`,
+            tone: "reward",
+          });
+        }}
+      />
+
       <SafetyToolkitModal
         visible={showSafetyModal}
         artisanName={matchedArtisan.name}
-        securityPin={linkedBooking?.securityPin || "4921"}
+        securityPin={visibleCustomerPin ?? undefined}
         onClose={() => setShowSafetyModal(false)}
       />
     </View>

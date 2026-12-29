@@ -45,6 +45,7 @@ import type {
 import {
   formatBookingDateTime,
   formatBookingStatusLabel,
+  formatLocalYmd,
   formatNaira,
   mapApiArtisanToUi,
   mapApiCategoryToUi,
@@ -54,6 +55,7 @@ import { resolveMediaUrl } from "../lib/apiClient";
 import type {
   ApiArtisan,
   ApiBooking,
+  ApiBookingPricingBreakdown,
   ApiPayment,
   ApiUser,
   BookingStatus as ApiBookingStatus,
@@ -79,9 +81,13 @@ export interface LiveBooking {
   artisanName: string;
   artisanTrade: string;
   clientName: string;
+  clientPhone?: string;
+  artisanPhone?: string;
   dateTime: string;
+  scheduledStartAt?: string;
   price: string;
   priceNumeric: number;
+  pricingBreakdown?: ApiBookingPricingBreakdown | null;
   status: BookingStatus;
   paymentStatus?: "unpaid" | "escrowed" | "released" | "refunded" | "refund_pending";
   bookingMode?: "express" | "scheduled";
@@ -497,9 +503,13 @@ function mapApiBookingToLive(
     artisanName: row.artisanName,
     artisanTrade: matched?.trade || "Skilled4U Pro",
     clientName: row.clientName,
+    clientPhone: row.clientPhone || undefined,
+    artisanPhone: matched?.phone || undefined,
     dateTime: formatBookingDateTime(row),
+    scheduledStartAt: row.scheduledStartAt,
     price: formatNaira(row.agreedAmount),
     priceNumeric: row.agreedAmount,
+    pricingBreakdown: row.pricingBreakdown ?? null,
     status: formatBookingStatusLabel(row.status),
     paymentStatus: row.paymentStatus,
     bookingMode: row.bookingMode,
@@ -986,7 +996,7 @@ export function MarketplaceProvider({
               ? "express"
               : "scheduled"),
           scheduledDate:
-            input.scheduledDate || new Date().toISOString().split("T")[0],
+            input.scheduledDate || formatLocalYmd(new Date()),
           scheduledTime: input.scheduledTime || "10:00 AM",
           scheduledStartAt: input.scheduledStartAt,
           timezoneOffsetMinutes: -new Date().getTimezoneOffset(),

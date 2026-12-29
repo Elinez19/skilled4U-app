@@ -121,8 +121,21 @@ export default function RateServiceScreen() {
   const [photos, setPhotos] = useState<string[]>([]);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [showPublicly, setShowPublicly] = useState(true);
+  const [releaseEscrowOnSubmit, setReleaseEscrowOnSubmit] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [celebrateTick, setCelebrateTick] = useState(0);
+
+  const heldEscrowPayment = useMemo(() => {
+    if (!isAuthenticated || !targetBooking?.isLiveApi) return null;
+    return (
+      payments.find(
+        (p) =>
+          p.bookingId === targetBooking.id &&
+          p.escrowStatus === "held" &&
+          p.status === "escrowed"
+      ) ?? null
+    );
+  }, [isAuthenticated, payments, targetBooking]);
 
   // Hydrate form when editing an already-submitted review
   useEffect(() => {
@@ -265,18 +278,7 @@ export default function RateServiceScreen() {
           isPublic: showPublicly,
         });
       } else {
-        if (isAuthenticated && targetBooking?.isLiveApi) {
-          const heldPayment = payments.find(
-            (p) =>
-              p.bookingId === targetBooking.id &&
-              p.escrowStatus === "held" &&
-              p.status === "escrowed"
-          );
-          if (heldPayment) {
-            await releaseBookingEscrow(heldPayment.id);
-          }
-        }
-
+        // Always save the review first so feedback is never lost if payout fails
         if (targetBooking) {
           await submitBookingReview({
             bookingId: targetBooking.id,
@@ -289,17 +291,39 @@ export default function RateServiceScreen() {
             tipAmount: 0,
           });
         }
+
+        // Release escrow only when explicitly confirmed by the customer
+        if (heldEscrowPayment && releaseEscrowOnSubmit) {
+          try {
+            await releaseBookingEscrow(heldEscrowPayment.id);
+          } catch (releaseErr) {
+            const relMsg =
+              releaseErr instanceof Error
+                ? releaseErr.message
+                : "Review saved, but escrow payout could not be released right now.";
+            Toast.show({
+              type: "info",
+              text1: "Review Saved — Payout Pending",
+              text2: relMsg,
+            });
+          }
+        }
       }
 
       triggerSuccessHaptic();
       playMotionSound("celebrate");
       setCelebrateTick((t) => t + 1);
+      const releasedNow = Boolean(
+        !isEditing && heldEscrowPayment && releaseEscrowOnSubmit
+      );
       Toast.show({
         type: "success",
         text1: isEditing ? "Review Updated!" : "Review Submitted!",
         text2: isEditing
           ? "Your changes have been saved."
-          : "Escrow payout initiated to your Skilled4U pro.",
+          : releasedNow
+            ? "Escrow payout initiated to your Skilled4U pro."
+            : "Thank you for your feedback. Escrow remains held during the review window.",
       });
       showIsland({
         title: isEditing ? "Review Updated!" : "Review Submitted!",
@@ -355,7 +379,11 @@ export default function RateServiceScreen() {
               {isEditing ? "UPDATE FEEDBACK" : "SERVICE COMPLETED"}
             </Text>
             <Text style={styles.headerTitle}>
-              {isEditing ? "Edit Your Review" : "Rate & Release Payment"}
+              {isEditing
+                ? "Edit Your Review"
+                : heldEscrowPayment
+                  ? "Rate & Release Payment"
+                  : "Rate Your Pro"}
             </Text>
           </View>
           <View style={{ width: 42 }} />
@@ -408,6 +436,9 @@ export default function RateServiceScreen() {
                         triggerSelectionHaptic();
                         playMotionSound("pop");
                         setRating(star);
+                        if (star <= 2) {
+                          setReleaseEscrowOnSubmit(false);
+                        }
                       }}
                       style={styles.starBtn}
                     >
@@ -566,6 +597,68 @@ export default function RateServiceScreen() {
               checked={showPublicly}
               onToggle={setShowPublicly}
             />
+
+            {!isEditing && heldEscrowPayment ? (
+              <View style={{ marginTop: 12, gap: 10 }}>
+                <GlossyCheckbox
+                  label={`Release ₦${heldEscrowPayment.amount.toLocaleString()} escrow payout now`}
+                  subtitle="Uncheck if you need to inspect further or report an issue (auto-releases after 48h)"
+                  checked={releaseEscrowOnSubmit}
+                  onToggle={setReleaseEscrowOnSubmit}
+                />
+
+                <Pressable
+                  onPress={() => {
+                    triggerLightHaptic();
+                    router.push(
+                      `/(tabs)/support?tab=disputes&bookingId=${encodeURIComponent(
+                        targetBooking?.id || ""
+                      )}` as any
+                    );
+                  }}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    backgroundColor: "#FEF2F2",
+                    borderWidth: 1,
+                    borderColor: "#FCA5A5",
+                    borderRadius: 18,
+                    paddingHorizontal: 14,
+                    paddingVertical: 12,
+                  }}
+                >
+                  <View className="flex-row items-center flex-1 mr-2">
+                    <Ionicons
+                      name="shield-outline"
+                      size={18}
+                      color="#DC2626"
+                    />
+                    <View className="flex-1 ml-2.5">
+                      <Text
+                        style={{
+                          fontFamily: "Poppins-SemiBold",
+                          fontSize: 12.5,
+                          color: "#991B1B",
+                        }}
+                      >
+                        Issue with the work? Freeze Escrow &amp; Open Dispute
+                      </Text>
+                      <Text
+                        style={{
+                          fontFamily: "Poppins-Regular",
+                          fontSize: 11,
+                          color: "#B91C1C",
+                        }}
+                      >
+                        Holds payment safely while Trust &amp; Safety reviews
+                      </Text>
+                    </View>
+                  </View>
+                  <Ionicons name="chevron-forward" size={16} color="#DC2626" />
+                </Pressable>
+              </View>
+            ) : null}
           </Animated.View>
         </ScrollView>
 
@@ -575,7 +668,9 @@ export default function RateServiceScreen() {
             title={
               isEditing
                 ? "Save Updated Review"
-                : "Submit Review & Release Payment"
+                : heldEscrowPayment && releaseEscrowOnSubmit
+                  ? "Submit Review & Release Payment"
+                  : "Submit Review"
             }
             variant="blue"
             size="lg"

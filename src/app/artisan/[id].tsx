@@ -23,23 +23,22 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Dimensions,
   Image,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, LinearGradient, Path, Stop } from "react-native-svg";
 
-const { width: SCREEN_WIDTH } = Dimensions.get("window");
-
 // Full Artisan Profile & Portfolio Detail Screen — Modeled directly on Reference Image 1 (Right).
 export default function ArtisanDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { width: SCREEN_WIDTH } = useWindowDimensions();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const { showIsland } = useDynamicIsland();
   const { role, artisans, bookings, savedAddress } = useMarketplace();
@@ -100,13 +99,28 @@ export default function ArtisanDetailScreen() {
 
   const saved = isArtisanSaved(artisan.id);
 
+  const activeBookingWithArtisan = useMemo(
+    () =>
+      role === "customer"
+        ? bookings.find(
+            (b) => b.artisanId === artisan.id && b.tab === "Upcoming"
+          )
+        : undefined,
+    [artisan.id, bookings, role]
+  );
+
   const facilities = [
-    { icon: "briefcase-outline" as const, label: "8+ Years" },
+    {
+      icon: "briefcase-outline" as const,
+      label: artisan.yearsOfExperience
+        ? `${artisan.yearsOfExperience} Exp.`
+        : "Experienced",
+    },
     {
       icon: "checkmark-done-outline" as const,
       label: `${displayReviewCount} Reviews`,
     },
-    { icon: "shield-checkmark-outline" as const, label: "Insured" },
+    { icon: "shield-checkmark-outline" as const, label: "NIN Verified" },
     { icon: "construct-outline" as const, label: "Tools Ready" },
   ];
 
@@ -263,7 +277,7 @@ export default function ArtisanDetailScreen() {
           </View>
 
           <Text style={styles.addressText}>
-            {artisan.trade} Specialist • Wuse 2 & Gwarinpa, Abuja
+            {artisan.trade} Specialist • {artisan.city || artisan.address || "Service Area Verified"}
           </Text>
 
           <View className="flex-row items-center justify-between mt-1.5 mb-5">
@@ -289,7 +303,7 @@ export default function ArtisanDetailScreen() {
                   ? " • Schedule ahead"
                   : artisan.availabilityStatus === "busy_on_job"
                     ? " • Book next open slot"
-                    : " • Until 7pm • Opens 8am"}
+                    : " • Ready for Express or Scheduled"}
               </Text>
             </View>
 
@@ -614,7 +628,7 @@ export default function ArtisanDetailScreen() {
       <SafetyToolkitModal
         visible={showSafety}
         artisanName={artisan.name}
-        securityPin="4921"
+        securityPin={activeBookingWithArtisan?.securityPin || undefined}
         onClose={() => setShowSafety(false)}
       />
     </View>

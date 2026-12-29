@@ -19,9 +19,12 @@ import {
   GlossyInput,
   GlossySelectDropdown,
 } from "../components/motion";
+import { images } from "../constants/images";
 import { colors, shadows } from "../constants/theme";
 import { useMarketplace } from "../context/MarketplaceContext";
-import { ARTISAN_JOB_REQUESTS } from "../data/artisans";
+import { ARTISAN_JOB_REQUESTS, type ArtisanJobRequest } from "../data/artisans";
+import { useJobPostings } from "../hooks/useJobPostings";
+import { resolveMediaUrl } from "../lib/apiClient";
 import { triggerLightHaptic, triggerSelectionHaptic } from "../motion/haptics";
 import { playMotionSound } from "../motion/sounds";
 
@@ -61,11 +64,17 @@ export default function AvailableJobsScreen() {
     isAuthenticated,
     isArtisanVerified,
     appliedJobIds,
+    coords,
     openPendingApprovalModal,
   } = useMarketplace();
 
   const isApprovalLocked =
     isAuthenticated && role === "artisan" && !isArtisanVerified;
+
+  const livePostingsQuery = useJobPostings(
+    { lat: coords.lat, lon: coords.lon },
+    isAuthenticated && !isApprovalLocked
+  );
 
   useEffect(() => {
     if (isApprovalLocked) {
@@ -81,8 +90,41 @@ export default function AvailableJobsScreen() {
   const [verifiedOnly, setVerifiedOnly] = useState(true);
   const [highPayOnly, setHighPayOnly] = useState(false);
 
+  const sourceJobs: (ArtisanJobRequest & { isQuoted?: boolean; quotesCount?: number })[] = useMemo(() => {
+    if (isAuthenticated && livePostingsQuery.data) {
+      return livePostingsQuery.data.map((jp) => {
+        const photoUrl = jp.photos?.[0] ? resolveMediaUrl(jp.photos[0]) : null;
+        return {
+          id: jp.id,
+          title: jp.title,
+          distance: jp.distance || "Nearby",
+          serviceType: jp.trade,
+          budget: `₦${jp.budgetMin.toLocaleString()} – ₦${jp.budgetMax.toLocaleString()}`,
+          budgetNumeric: jp.budgetMax,
+          postedAgo: new Date(jp.createdAt).toLocaleDateString("en-US", {
+            month: "short",
+            day: "numeric",
+          }),
+          image: photoUrl ? { uri: photoUrl } : images.featuredSinkPipes,
+          detailImage: photoUrl ? { uri: photoUrl } : images.featuredSinkPipes,
+          description: jp.description,
+          client: {
+            name: jp.clientName,
+            rating: 4.9,
+            reviews: 1,
+            avatar: images.onboardingCleaner,
+          },
+          requirements: jp.requirements,
+          isQuoted: jp.hasSubmittedQuote,
+          quotesCount: jp.quotesCount,
+        };
+      });
+    }
+    return ARTISAN_JOB_REQUESTS;
+  }, [isAuthenticated, livePostingsQuery.data]);
+
   const filteredJobs = useMemo(() => {
-    return ARTISAN_JOB_REQUESTS.filter((job) => {
+    return sourceJobs.filter((job) => {
       const q = searchQuery.trim().toLowerCase();
       const matchesSearch =
         !q ||
@@ -103,7 +145,7 @@ export default function AvailableJobsScreen() {
       }
       return 0;
     });
-  }, [highPayOnly, searchQuery, sortBy, tradeFilter, verifiedOnly]);
+  }, [highPayOnly, searchQuery, sortBy, sourceJobs, tradeFilter, verifiedOnly]);
 
   return (
     <View style={styles.root}>
@@ -257,7 +299,8 @@ export default function AvailableJobsScreen() {
           </GlossyCard>
         ) : (
           filteredJobs.map((job, idx) => {
-            const isApplied = appliedJobIds.includes(job.id);
+            const isApplied =
+              job.isQuoted ?? appliedJobIds.includes(job.id);
             return (
               <Animated.View
                 key={job.id}
@@ -328,7 +371,13 @@ export default function AvailableJobsScreen() {
                         numberOfLines={1}
                         maxFontSizeMultiplier={1.15}
                       >
-                        {isApplied ? "Applied ✓" : "View & Apply →"}
+                        {isApplied
+                          ? isAuthenticated
+                            ? "Quoted ✓"
+                            : "Applied ✓"
+                          : isAuthenticated
+                            ? "Send Quote →"
+                            : "View & Apply →"}
                       </Text>
                     </View>
                   </View>

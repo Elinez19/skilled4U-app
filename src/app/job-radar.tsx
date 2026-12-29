@@ -31,9 +31,17 @@ import {
   GlossySegmentedControl,
   SlideToConfirm,
 } from "../components/motion";
+import { images } from "../constants/images";
 import { colors, gradients, shadows } from "../constants/theme";
 import { useMarketplace } from "../context/MarketplaceContext";
 import { ARTISAN_JOB_REQUESTS, ArtisanJobRequest } from "../data/artisans";
+import {
+  useArtisanOffers,
+  useRespondToOfferMutation,
+  useUpdateArtisanLocationMutation,
+} from "../hooks/useBookings";
+import { useJobPostings } from "../hooks/useJobPostings";
+import { resolveMediaUrl } from "../lib/apiClient";
 import { useDynamicIsland } from "../motion/DynamicIslandContext";
 import { triggerLightHaptic, triggerSelectionHaptic } from "../motion/haptics";
 import { playMotionSound } from "../motion/sounds";
@@ -79,6 +87,17 @@ export default function ArtisanJobRadarScreen() {
   }, [role, router]);
 
   const isApprovalLocked = isAuthenticated && !isArtisanVerified;
+
+  const artisanOffersQuery = useArtisanOffers(
+    isAuthenticated && role === "artisan" && !isApprovalLocked
+  );
+  const respondOfferMutation = useRespondToOfferMutation();
+  const updateLocationMutation = useUpdateArtisanLocationMutation();
+  const livePostingsQuery = useJobPostings(
+    { lat: coords.lat, lon: coords.lon },
+    isAuthenticated && role === "artisan" && !isApprovalLocked
+  );
+  const activeDispatchOffers = artisanOffersQuery.data ?? [];
 
   useEffect(() => {
     if (isApprovalLocked) {
@@ -139,19 +158,53 @@ export default function ArtisanJobRadarScreen() {
 
   const maxRadiusKm = parseInt(serviceRadius, 10) || 5;
 
+  const liveMappedLeads: (ArtisanJobRequest & { isQuoted?: boolean })[] = useMemo(() => {
+    if (isAuthenticated && livePostingsQuery.data) {
+      return livePostingsQuery.data.map((jp) => {
+        const photoUrl = jp.photos?.[0] ? resolveMediaUrl(jp.photos[0]) : null;
+        return {
+          id: jp.id,
+          title: jp.title,
+          distance: jp.distance || "2.0 km",
+          serviceType: jp.trade,
+          budget: `₦${jp.budgetMax.toLocaleString()}`,
+          budgetNumeric: jp.budgetMax,
+          postedAgo: new Date(jp.createdAt).toLocaleDateString("en-US", {
+            month: "short",
+            day: "numeric",
+          }),
+          image: photoUrl ? { uri: photoUrl } : images.featuredSinkPipes,
+          detailImage: photoUrl ? { uri: photoUrl } : images.featuredSinkPipes,
+          description: jp.description,
+          client: {
+            name: jp.clientName,
+            rating: 4.9,
+            reviews: 1,
+            avatar: images.onboardingCleaner,
+          },
+          requirements: jp.requirements,
+          isQuoted: jp.hasSubmittedQuote,
+        };
+      });
+    }
+    return ARTISAN_JOB_REQUESTS;
+  }, [isAuthenticated, livePostingsQuery.data]);
+
   const nearbyLeads = useMemo(() => {
-    const withinRange = ARTISAN_JOB_REQUESTS.filter(
+    const withinRange = liveMappedLeads.filter(
       (job) => (parseFloat(job.distance) || 0) <= maxRadiusKm
     );
-    return withinRange.length > 0 ? withinRange : ARTISAN_JOB_REQUESTS;
-  }, [maxRadiusKm]);
+    return withinRange.length > 0 ? withinRange : liveMappedLeads;
+  }, [liveMappedLeads, maxRadiusKm]);
 
-  const selectedJob: ArtisanJobRequest =
-    nearbyLeads.find((j) => j.id === selectedJobId) ?? nearbyLeads[0];
+  const selectedJob: (ArtisanJobRequest & { isQuoted?: boolean }) | null =
+    nearbyLeads.find((j) => j.id === selectedJobId) ?? nearbyLeads[0] ?? null;
 
-  const isSelectedApplied = appliedJobIds.includes(selectedJob.id);
-  const platformFee = Math.round(selectedJob.budgetNumeric * 0.1);
-  const netTakeHome = selectedJob.budgetNumeric - platformFee;
+  const isSelectedApplied = selectedJob
+    ? selectedJob.isQuoted ?? appliedJobIds.includes(selectedJob.id)
+    : false;
+  const platformFee = selectedJob ? Math.round(selectedJob.budgetNumeric * 0.1) : 0;
+  const netTakeHome = selectedJob ? selectedJob.budgetNumeric - platformFee : 0;
   const activeJobsCount = useMemo(
     () => bookings.filter((b) => b.tab === "Upcoming").length,
     [bookings]
@@ -201,12 +254,18 @@ export default function ArtisanJobRadarScreen() {
   };
 
   const handleAcceptLead = () => {
-    if (isAccepting) return;
+    if (isAccepting || !selectedJob) return;
 
     if (isAuthenticated && !isArtisanVerified) {
       openPendingApprovalModal(
         "You cannot apply for or accept jobs until an admin approves your application."
       );
+      return;
+    }
+
+    if (isAuthenticated && selectedJob.id.startsWith("jp_")) {
+      playMotionSound("whoosh");
+      router.push(`/job/${encodeURIComponent(selectedJob.id)}` as any);
       return;
     }
 
@@ -338,14 +397,17 @@ export default function ArtisanJobRadarScreen() {
           onPinMoved={(lat, lon) => {
             setMapCoords({ lat, lon });
             setCoords({ lat, lon });
+            if (isAuthenticated && isArtisanVerified) {
+              updateLocationMutation.mutate({ latitude: lat, longitude: lon });
+            }
           }}
           containerStyle={StyleSheet.absoluteFill}
           renderOverlays={() => (
             <>
               {nearbyLeads.map((job, idx) => {
                 const pos = LEAD_PIN_POSITIONS[idx % LEAD_PIN_POSITIONS.length];
-                const isSelected = job.id === selectedJob.id;
-                const isApplied = appliedJobIds.includes(job.id);
+                const isSelected = selectedJob ? job.id === selectedJob.id : false;
+                const isApplied = job.isQuoted ?? appliedJobIds.includes(job.id);
                 return (
                   <Pressable
                     key={job.id}
@@ -529,6 +591,114 @@ export default function ArtisanJobRadarScreen() {
             </View>
           </Animated.View>
 
+          {/* 1B. LIVE EXCLUSIVE DISPATCH OFFERS (Phase 2 Offer Cascade) */}
+          {activeDispatchOffers.length > 0 ? (
+            <View style={{ marginBottom: 16 }}>
+              {activeDispatchOffers.map((offer) => (
+                <View
+                  key={offer.id}
+                  style={{
+                    backgroundColor: "#EDF5FF",
+                    borderWidth: 1.5,
+                    borderColor: colors.brand.royal,
+                    borderRadius: 24,
+                    padding: 16,
+                    marginBottom: 10,
+                    ...shadows.blueGlow,
+                  }}
+                >
+                  <View className="flex-row items-center justify-between mb-1.5">
+                    <Text
+                      style={{
+                        fontFamily: "Poppins-Bold",
+                        fontSize: 11,
+                        letterSpacing: 0.7,
+                        color: colors.brand.royal,
+                      }}
+                    >
+                      LIVE INSTANT DISPATCH OFFER
+                    </Text>
+                    <Text
+                      style={{
+                        fontFamily: "Poppins-Bold",
+                        fontSize: 14,
+                        color: colors.brand.ink,
+                      }}
+                    >
+                      ₦{(offer.booking?.agreedAmount ?? 0).toLocaleString()}
+                    </Text>
+                  </View>
+                  <Text style={styles.leadTitle}>
+                    {offer.booking?.serviceTitle || "Service Dispatch"}
+                  </Text>
+                  <Text style={styles.leadDesc}>
+                    {offer.booking?.clientName} • {offer.distanceKm.toFixed(1)} km away •{" "}
+                    {offer.booking?.address}
+                  </Text>
+                  <View className="flex-row gap-2.5 mt-3">
+                    <View style={{ flex: 1 }}>
+                      <GlossyButton
+                        title="Accept Dispatch"
+                        variant="blue"
+                        size="sm"
+                        loading={respondOfferMutation.isPending}
+                        onPress={async () => {
+                          try {
+                            await respondOfferMutation.mutateAsync({
+                              offerId: offer.id,
+                              action: "accept",
+                            });
+                            setCelebrateTick((t) => t + 1);
+                            showIsland({
+                              title: "Dispatch Accepted!",
+                              subtitle: "Client notified to fund escrow now",
+                              tone: "reward",
+                            });
+                            if (offer.booking?.id) {
+                              router.push(
+                                `/job/${encodeURIComponent(offer.booking.id)}` as any
+                              );
+                            }
+                          } catch (err) {
+                            showIsland({
+                              title: "Offer Unavailable",
+                              subtitle:
+                                err instanceof Error
+                                  ? err.message
+                                  : "This offer may have expired.",
+                              tone: "warning",
+                            });
+                          }
+                        }}
+                      />
+                    </View>
+                    <View style={{ flex: 0.65 }}>
+                      <GlossyButton
+                        title="Decline"
+                        variant="whiteBlue"
+                        size="sm"
+                        disabled={respondOfferMutation.isPending}
+                        onPress={async () => {
+                          await respondOfferMutation
+                            .mutateAsync({
+                              offerId: offer.id,
+                              action: "decline",
+                            })
+                            .catch(() => {});
+                          showIsland({
+                            title: "Offer Passed",
+                            subtitle: "Reassigned to next available pro",
+                            tone: "info",
+                          });
+                        }}
+                      />
+                    </View>
+                  </View>
+                </View>
+              ))}
+            </View>
+          ) : null}
+
           {/* 2. Quick Stats & Work Base Row */}
           <View className="flex-row items-center gap-2.5 mb-4">
             <Pressable
@@ -602,8 +772,8 @@ export default function ArtisanJobRadarScreen() {
             style={{ marginBottom: 14 }}
           >
             {nearbyLeads.map((job) => {
-              const active = job.id === selectedJob.id;
-              const applied = appliedJobIds.includes(job.id);
+              const active = selectedJob ? job.id === selectedJob.id : false;
+              const applied = job.isQuoted ?? appliedJobIds.includes(job.id);
               return (
                 <Pressable
                   key={job.id}
@@ -638,75 +808,84 @@ export default function ArtisanJobRadarScreen() {
           </ScrollView>
 
           {/* 5. Selected Lead Details Card */}
-          <Animated.View
-            key={selectedJob.id}
-            entering={FadeInDown.duration(220)}
-            style={styles.selectedLeadCard}
-          >
-            <View className="flex-row items-center justify-between mb-3">
-              <View className="flex-row items-center flex-1 mr-2">
-                <Image
-                  source={selectedJob.client.avatar}
-                  style={styles.clientAvatar}
-                  resizeMode="cover"
-                />
-                <View className="flex-1 ml-3">
-                  <View className="flex-row items-center">
-                    <Text style={styles.clientName} numberOfLines={1}>
-                      {selectedJob.client.name}
+          {selectedJob ? (
+            <Animated.View
+              key={selectedJob.id}
+              entering={FadeInDown.duration(220)}
+              style={styles.selectedLeadCard}
+            >
+              <View className="flex-row items-center justify-between mb-3">
+                <View className="flex-row items-center flex-1 mr-2">
+                  <Image
+                    source={selectedJob.client.avatar}
+                    style={styles.clientAvatar}
+                    resizeMode="cover"
+                  />
+                  <View className="flex-1 ml-3">
+                    <View className="flex-row items-center">
+                      <Text style={styles.clientName} numberOfLines={1}>
+                        {selectedJob.client.name}
+                      </Text>
+                      <Ionicons
+                        name="checkmark-circle"
+                        size={14}
+                        color={colors.brand.royal}
+                        style={{ marginLeft: 4 }}
+                      />
+                    </View>
+                    <Text style={styles.clientMeta}>
+                      ★ {selectedJob.client.rating} ({selectedJob.client.reviews}{" "}
+                      hires) • {selectedJob.distance} away
                     </Text>
-                    <Ionicons
-                      name="checkmark-circle"
-                      size={14}
-                      color={colors.brand.royal}
-                      style={{ marginLeft: 4 }}
-                    />
                   </View>
-                  <Text style={styles.clientMeta}>
-                    ★ {selectedJob.client.rating} ({selectedJob.client.reviews}{" "}
-                    hires) • {selectedJob.distance} away
+                </View>
+
+                <Pressable
+                  onPress={() => {
+                    playMotionSound("whoosh");
+                    router.push(`/job/${encodeURIComponent(selectedJob.id)}` as any);
+                  }}
+                  style={styles.briefPill}
+                >
+                  <Text style={styles.briefPillText}>Full Brief →</Text>
+                </Pressable>
+              </View>
+
+              <Text style={styles.leadTitle}>{selectedJob.title}</Text>
+              <Text style={styles.leadDesc} numberOfLines={2}>
+                {selectedJob.description}
+              </Text>
+
+              <View style={styles.payoutStrip}>
+                <View>
+                  <Text style={styles.payoutLabel}>Client Budget</Text>
+                  <Text style={styles.payoutGross}>{selectedJob.budget}</Text>
+                </View>
+                <View style={styles.payoutDivider} />
+                <View>
+                  <Text style={styles.payoutLabel}>Est. Net Take-Home (90%)</Text>
+                  <Text style={styles.payoutNet}>
+                    ₦{netTakeHome.toLocaleString()}
                   </Text>
                 </View>
+                <View style={styles.escrowPill}>
+                  <Ionicons
+                    name="shield-checkmark"
+                    size={12}
+                    color={colors.brand.royal}
+                  />
+                  <Text style={styles.escrowPillText}>Safe Pay</Text>
+                </View>
               </View>
-
-              <Pressable
-                onPress={() => {
-                  playMotionSound("whoosh");
-                  router.push(`/job/${selectedJob.id}` as any);
-                }}
-                style={styles.briefPill}
-              >
-                <Text style={styles.briefPillText}>Full Brief →</Text>
-              </Pressable>
+            </Animated.View>
+          ) : (
+            <View style={styles.selectedLeadCard}>
+              <Text style={styles.leadTitle}>No open job postings right now</Text>
+              <Text style={styles.leadDesc}>
+                Stay online to receive live instant dispatch offers and new customer job briefs.
+              </Text>
             </View>
-
-            <Text style={styles.leadTitle}>{selectedJob.title}</Text>
-            <Text style={styles.leadDesc} numberOfLines={2}>
-              {selectedJob.description}
-            </Text>
-
-            <View style={styles.payoutStrip}>
-              <View>
-                <Text style={styles.payoutLabel}>Client Budget</Text>
-                <Text style={styles.payoutGross}>{selectedJob.budget}</Text>
-              </View>
-              <View style={styles.payoutDivider} />
-              <View>
-                <Text style={styles.payoutLabel}>Est. Net Take-Home (90%)</Text>
-                <Text style={styles.payoutNet}>
-                  ₦{netTakeHome.toLocaleString()}
-                </Text>
-              </View>
-              <View style={styles.escrowPill}>
-                <Ionicons
-                  name="shield-checkmark"
-                  size={12}
-                  color={colors.brand.royal}
-                />
-                <Text style={styles.escrowPillText}>Safe Pay</Text>
-              </View>
-            </View>
-          </Animated.View>
+          )}
         </ScrollView>
 
         {/* Pinned Safe-Area Footer Dock */}
@@ -719,15 +898,26 @@ export default function ArtisanJobRadarScreen() {
               rightIcon="shield-checkmark-outline"
               onPress={() => router.push("/artisan-status" as any)}
             />
+          ) : !selectedJob ? (
+            <GlossyButton
+              title="Browse Job Board"
+              variant="whiteBlue"
+              size="md"
+              onPress={() => router.push("/available-jobs" as any)}
+            />
           ) : isSelectedApplied ? (
             <View style={{ gap: 10 }}>
               <GlossyButton
-                title="Open Accepted Job Brief"
+                title={
+                  isAuthenticated ? "View / Update My Quote" : "Open Accepted Job Brief"
+                }
                 rightBadge={selectedJob.budget}
                 variant="blue"
                 size="lg"
                 rightIcon="arrow-forward"
-                onPress={() => router.push(`/job/${selectedJob.id}` as any)}
+                onPress={() =>
+                  router.push(`/job/${encodeURIComponent(selectedJob.id)}` as any)
+                }
               />
               <GlossyButton
                 title="Browse All Open Jobs"
@@ -738,8 +928,12 @@ export default function ArtisanJobRadarScreen() {
             </View>
           ) : (
             <SlideToConfirm
-              label={`Slide to accept lead • ₦${netTakeHome.toLocaleString()} net`}
-              loadingLabel="Accepting Job Lead..."
+              label={
+                isAuthenticated && selectedJob.id.startsWith("jp_")
+                  ? `Slide to send quote • up to ₦${netTakeHome.toLocaleString()} net`
+                  : `Slide to accept lead • ₦${netTakeHome.toLocaleString()} net`
+              }
+              loadingLabel="Opening Brief..."
               status={isAccepting ? "loading" : "idle"}
               variant="blue"
               icon="checkmark-circle"
@@ -759,6 +953,12 @@ export default function ArtisanJobRadarScreen() {
           setSavedAddress(addr.address);
           setCoords({ lat: addr.latitude, lon: addr.longitude });
           setMapCoords({ lat: addr.latitude, lon: addr.longitude });
+          if (isAuthenticated && isArtisanVerified) {
+            updateLocationMutation.mutate({
+              latitude: addr.latitude,
+              longitude: addr.longitude,
+            });
+          }
           setShowWorkBasePicker(false);
         }}
       />

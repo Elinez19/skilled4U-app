@@ -116,6 +116,64 @@ export default function WalletAndEarningsScreen() {
     [bookings]
   );
 
+  const periodCutoffMs = useMemo(() => {
+    const now = Date.now();
+    if (earningsPeriod === "This Month") {
+      return now - 30 * 24 * 60 * 60 * 1000;
+    }
+    if (earningsPeriod === "Last 3 Months") {
+      return now - 90 * 24 * 60 * 60 * 1000;
+    }
+    return 0;
+  }, [earningsPeriod]);
+
+  const periodArtisanEarnings = useMemo(() => {
+    if (!isAuthenticated) return artisanBalance;
+    return payments
+      .filter((p) => {
+        if (p.escrowStatus !== "released" && p.status !== "settled") return false;
+        const ts = new Date(p.releasedAt || p.createdAt).getTime();
+        return Number.isNaN(ts) || ts >= periodCutoffMs;
+      })
+      .reduce((sum, p) => sum + (p.artisanPayout || p.amount), 0);
+  }, [artisanBalance, isAuthenticated, payments, periodCutoffMs]);
+
+  const weeklyChartBars = useMemo(() => {
+    if (!isAuthenticated || payments.length === 0) return CHART_BARS;
+    const now = Date.now();
+    const weekMs = 7 * 24 * 60 * 60 * 1000;
+    const buckets = [0, 0, 0, 0, 0, 0, 0, 0];
+    for (const p of payments) {
+      if (
+        p.status !== "settled" &&
+        p.status !== "escrowed" &&
+        p.status !== "settling"
+      ) {
+        continue;
+      }
+      const ts = new Date(p.releasedAt || p.paidAt || p.createdAt).getTime();
+      if (Number.isNaN(ts)) continue;
+      const weeksAgo = Math.floor((now - ts) / weekMs);
+      if (weeksAgo >= 0 && weeksAgo < 8) {
+        buckets[7 - weeksAgo] += p.artisanPayout || p.amount;
+      }
+    }
+    const maxVal = Math.max(...buckets, 1);
+    return buckets.map((val, idx) => ({
+      id: idx + 1,
+      heightPct: val > 0 ? Math.max(14, Math.round((val / maxVal) * 96)) : 8,
+    }));
+  }, [isAuthenticated, payments]);
+
+  const failedPayoutNotice = useMemo(
+    () =>
+      isAuthenticated
+        ? payments.find((p) => Boolean(p.payoutFailureReason))?.payoutFailureReason ??
+          null
+        : null,
+    [isAuthenticated, payments]
+  );
+
   const maskedArtisanNuban = useMemo(() => {
     const raw = artisanProfile?.bankAccountNumber?.trim();
     if (!raw || raw.length < 4) return null;
@@ -526,6 +584,46 @@ export default function WalletAndEarningsScreen() {
                   </GlossyCard>
                 </View>
 
+                {/* Payout Failure Alert Banner */}
+                {failedPayoutNotice ? (
+                  <GlossyCard
+                    variant="white"
+                    borderRadius={22}
+                    style={{ marginBottom: 14, borderColor: "#FCA5A5" }}
+                    contentStyle={{ padding: 14, backgroundColor: "#FEF2F2" }}
+                  >
+                    <View className="flex-row items-start">
+                      <Ionicons
+                        name="alert-circle"
+                        size={18}
+                        color="#DC2626"
+                        style={{ marginRight: 8, marginTop: 1 }}
+                      />
+                      <View className="flex-1">
+                        <Text
+                          style={{
+                            fontFamily: "Poppins-Bold",
+                            fontSize: 13,
+                            color: "#991B1B",
+                          }}
+                        >
+                          Bank Payout Needs Attention
+                        </Text>
+                        <Text
+                          style={{
+                            fontFamily: "Poppins-Regular",
+                            fontSize: 12,
+                            color: "#B91C1C",
+                            marginTop: 2,
+                          }}
+                        >
+                          {failedPayoutNotice}
+                        </Text>
+                      </View>
+                    </View>
+                  </GlossyCard>
+                ) : null}
+
                 {/* Verified Settlement Bank Card */}
                 <GlossyCard
                   variant="white"
@@ -671,7 +769,7 @@ export default function WalletAndEarningsScreen() {
               <View>
                 <Text style={styles.heroCardEyebrow}>Settled Earnings</Text>
                 <RollingNumber
-                  value={`₦${artisanBalance.toLocaleString()}`}
+                  value={`₦${periodArtisanEarnings.toLocaleString()}`}
                   fontSize={32}
                   color="#FFFFFF"
                 />
@@ -750,7 +848,7 @@ export default function WalletAndEarningsScreen() {
             >
               <Text style={styles.statLabel}>Weekly Revenue Trend</Text>
               <View className="flex-row items-end justify-between h-32 pt-4 pb-2 border-b border-[#EEF4FC]">
-                {CHART_BARS.map((bar) => (
+                {weeklyChartBars.map((bar) => (
                   <View
                     key={bar.id}
                     style={{
