@@ -27,6 +27,7 @@ import {
 import { colors, shadows } from "../constants/theme";
 import { useMarketplace } from "../context/MarketplaceContext";
 import { useCreateJobPostingMutation } from "../hooks/useJobPostings";
+import { ApiError } from "../lib/apiClient";
 import { useDynamicIsland } from "../motion/DynamicIslandContext";
 import { triggerLightHaptic, triggerSelectionHaptic } from "../motion/haptics";
 import { playMotionSound } from "../motion/sounds";
@@ -176,11 +177,15 @@ export default function PostJobScreen() {
       });
       router.replace(`/job/${encodeURIComponent(created.id)}` as any);
     } catch (err) {
+      const isRouteMissing = err instanceof ApiError && err.status === 404;
       Toast.show({
         type: "error",
-        text1: "Could Not Post Job",
-        text2:
-          err instanceof Error
+        text1: isRouteMissing
+          ? "Backend Update Required"
+          : "Could Not Post Job",
+        text2: isRouteMissing
+          ? "Deploy skilled4u-web (or point EXPO_PUBLIC_API_URL to local dev) to enable /v1/job-postings."
+          : err instanceof Error
             ? err.message
             : "Please check your details and try again.",
       });
