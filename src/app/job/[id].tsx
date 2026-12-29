@@ -58,6 +58,7 @@ export default function JobDetailScreen() {
     applyToJobLead,
     updateBookingStatus,
     cancelBooking,
+    payBookingEscrow,
     savedAddress,
     triggerLiveAlert,
     openPendingApprovalModal,
@@ -135,7 +136,47 @@ export default function JobDetailScreen() {
   const [showCustomQuote, setShowCustomQuote] = useState(false);
   const [showStatusModal, setShowStatusModal] = useState(false);
   const [showSafetyModal, setShowSafetyModal] = useState(false);
+  const [isPayingEscrow, setIsPayingEscrow] = useState(false);
   const [celebrateTick, setCelebrateTick] = useState(0);
+
+  const isUnpaidLiveBooking = Boolean(
+    role !== "artisan" &&
+      isAuthenticated &&
+      linkedBooking?.isLiveApi &&
+      linkedBooking.tab === "Upcoming" &&
+      linkedBooking.paymentStatus === "unpaid"
+  );
+
+  const handlePayLinkedBooking = async () => {
+    if (!linkedBooking || isPayingEscrow) return;
+    setIsPayingEscrow(true);
+    try {
+      const res = await payBookingEscrow(linkedBooking.id, "card");
+      if (res.isPaid) {
+        setCelebrateTick((t) => t + 1);
+        showIsland({
+          title: "Escrow Payment Funded!",
+          subtitle: "Your payment is held safely until completion",
+          tone: "reward",
+        });
+      } else {
+        showIsland({
+          title: "Payment Pending",
+          subtitle: "Complete Bachs.io checkout to fund escrow protection.",
+          tone: "warning",
+        });
+      }
+    } catch (err) {
+      showIsland({
+        title: "Payment Error",
+        subtitle:
+          err instanceof Error ? err.message : "Could not launch checkout.",
+        tone: "warning",
+      });
+    } finally {
+      setIsPayingEscrow(false);
+    }
+  };
 
   const saved = isJobSaved(job.id);
   const isApplied = appliedJobIds.includes(job.id);
@@ -796,6 +837,41 @@ export default function JobDetailScreen() {
             </View>
           </Pressable>
 
+          {/* Customer Unpaid Escrow CTA */}
+          {isUnpaidLiveBooking ? (
+            <Pressable
+              disabled={isPayingEscrow}
+              onPress={handlePayLinkedBooking}
+              style={[
+                styles.safetyStrip,
+                {
+                  marginTop: 12,
+                  borderColor: colors.brand.royal,
+                  backgroundColor: colors.brand.iceTint,
+                },
+              ]}
+            >
+              <View className="flex-row items-center flex-1 mr-2">
+                <View style={styles.safetyIconBox}>
+                  <Ionicons name="card" size={19} color={colors.brand.royal} />
+                </View>
+                <View className="flex-1">
+                  <Text style={styles.safetyTitle}>
+                    Payment Pending — Fund Escrow
+                  </Text>
+                  <Text style={styles.safetySub}>
+                    Complete Bachs.io checkout to lock in your appointment
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.pinPill}>
+                <Text style={styles.pinPillText}>
+                  {isPayingEscrow ? "..." : "Pay Now"}
+                </Text>
+              </View>
+            </Pressable>
+          ) : null}
+
           {/* Customer Review CTA for Completed Bookings */}
           {!isArtisan && linkedBooking?.status === "Completed" ? (
             <Pressable
@@ -875,14 +951,20 @@ export default function JobDetailScreen() {
                 ? isApplied
                   ? "Update Stage"
                   : "Accept Job"
-                : "Book Service"
+                : isUnpaidLiveBooking
+                  ? isPayingEscrow
+                    ? "Opening..."
+                    : "Pay Escrow"
+                  : "Book Service"
             }
             primaryIcon={
               isArtisan
                 ? isApplied
                   ? "layers-outline"
                   : "checkmark-circle-outline"
-                : "arrow-forward"
+                : isUnpaidLiveBooking
+                  ? "card-outline"
+                  : "arrow-forward"
             }
             menuDirection="up"
             alignMenu="right"
@@ -893,6 +975,8 @@ export default function JobDetailScreen() {
                 } else {
                   handleArtisanAccept();
                 }
+              } else if (isUnpaidLiveBooking) {
+                void handlePayLinkedBooking();
               } else {
                 startBooking(matchedArtisan, {
                   serviceTitle: job.title,

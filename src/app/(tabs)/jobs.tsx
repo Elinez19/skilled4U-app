@@ -67,6 +67,7 @@ export default function BookingsScreen() {
     updateBookingStatus,
     verifyBookingPinAsync,
     cancelBooking,
+    payBookingEscrow,
     refreshMarketplace,
     openPendingApprovalModal,
   } = useMarketplace();
@@ -137,9 +138,11 @@ export default function BookingsScreen() {
       meta: role === "artisan" ? b.distance : b.address.split(",")[0],
       amountLabel: b.price,
       statusLabel:
-        role === "customer" && b.status === "Completed" && b.hasReview
-          ? `Rated ★ ${(b.reviewRating ?? 5).toFixed(1)}`
-          : b.status,
+        role === "customer" && b.isLiveApi && b.tab === "Upcoming" && b.paymentStatus === "unpaid"
+          ? "Payment Pending"
+          : role === "customer" && b.status === "Completed" && b.hasReview
+            ? `Rated ★ ${(b.reviewRating ?? 5).toFixed(1)}`
+            : b.status,
       progress:
         b.status === "Completed"
           ? 1
@@ -156,11 +159,13 @@ export default function BookingsScreen() {
           ? b.status === "Completed"
             ? "Slide to view receipt"
             : "Slide to complete job"
-          : b.status === "Completed"
-            ? b.hasReview
-              ? `Rated ★ ${(b.reviewRating ?? 5).toFixed(1)} · Edit review`
-              : "Slide to rate service"
-            : "Slide to track live",
+          : b.isLiveApi && b.tab === "Upcoming" && b.paymentStatus === "unpaid"
+            ? "Slide to pay escrow"
+            : b.status === "Completed"
+              ? b.hasReview
+                ? `Rated ★ ${(b.reviewRating ?? 5).toFixed(1)} · Edit review`
+                : "Slide to rate service"
+              : "Slide to track live",
       tone: TONES[idx % TONES.length],
       avatar: role === "artisan" ? b.jobImage : b.avatar,
       icon:
@@ -189,6 +194,27 @@ export default function BookingsScreen() {
       return;
     }
 
+    if (found.isLiveApi && found.tab === "Upcoming" && found.paymentStatus === "unpaid") {
+      void payBookingEscrow(found.id, "card")
+        .then((res) => {
+          showIsland({
+            title: res.isPaid ? "Escrow Payment Funded!" : "Payment Still Pending",
+            subtitle: res.isPaid
+              ? `${found.service} is now protected in escrow`
+              : "Complete checkout in the browser to fund escrow.",
+            tone: res.isPaid ? "reward" : "warning",
+          });
+        })
+        .catch((err) => {
+          showIsland({
+            title: "Payment Error",
+            subtitle: err instanceof Error ? err.message : "Could not launch checkout.",
+            tone: "warning",
+          });
+        });
+      return;
+    }
+
     if (found.status === "Completed") {
       router.push(`/booking/rate?bookingId=${encodeURIComponent(found.id)}` as any);
     } else {
@@ -201,12 +227,54 @@ export default function BookingsScreen() {
     if (!found) return;
 
     if (role === "artisan") {
-      if (found.status === "Completed") {
+      if (found.isLiveApi && found.tab === "Upcoming" && found.paymentStatus === "unpaid") {
+      void payBookingEscrow(found.id, "card")
+        .then((res) => {
+          showIsland({
+            title: res.isPaid ? "Escrow Payment Funded!" : "Payment Still Pending",
+            subtitle: res.isPaid
+              ? `${found.service} is now protected in escrow`
+              : "Complete checkout in the browser to fund escrow.",
+            tone: res.isPaid ? "reward" : "warning",
+          });
+        })
+        .catch((err) => {
+          showIsland({
+            title: "Payment Error",
+            subtitle: err instanceof Error ? err.message : "Could not launch checkout.",
+            tone: "warning",
+          });
+        });
+      return;
+    }
+
+    if (found.status === "Completed") {
         router.push(`/job/${found.jobId}` as any);
         return;
       }
       // Enforce server-side 4-digit Handshake PIN verification for artisan completion
       setCompletingArtisanJob(found);
+      return;
+    }
+
+    if (found.isLiveApi && found.tab === "Upcoming" && found.paymentStatus === "unpaid") {
+      void payBookingEscrow(found.id, "card")
+        .then((res) => {
+          showIsland({
+            title: res.isPaid ? "Escrow Payment Funded!" : "Payment Still Pending",
+            subtitle: res.isPaid
+              ? `${found.service} is now protected in escrow`
+              : "Complete checkout in the browser to fund escrow.",
+            tone: res.isPaid ? "reward" : "warning",
+          });
+        })
+        .catch((err) => {
+          showIsland({
+            title: "Payment Error",
+            subtitle: err instanceof Error ? err.message : "Could not launch checkout.",
+            tone: "warning",
+          });
+        });
       return;
     }
 
@@ -679,18 +747,25 @@ export default function BookingsScreen() {
               address: savedAddress,
               paymentMethod: "card",
             });
+            let paid = false;
+            if (isAuthenticated && created.isLiveApi) {
+              const payRes = await payBookingEscrow(created.id, "card");
+              paid = payRes.isPaid;
+            }
             setActiveTab("Upcoming");
             setCelebrateTick((t) => t + 1);
             Toast.show({
               type: "success",
-              text1: "Booking Created!",
-              text2: `${service} sent to ${created.artisanName}`,
+              text1: paid ? "Booking Funded & Dispatched!" : "Booking Reserved!",
+              text2: paid
+                ? `${service} escrow funded and sent to ${created.artisanName}`
+                : `${service} created — complete payment from Bookings or Payments tab`,
             });
             showIsland({
-              title: "Booking Created!",
-              subtitle: `${service} dispatched`,
+              title: paid ? "Escrow Funded!" : "Payment Pending",
+              subtitle: `${service} • ${created.artisanName}`,
               badgeText: created.price,
-              tone: "success",
+              tone: paid ? "success" : "warning",
             });
           } catch (err) {
             const msg =
