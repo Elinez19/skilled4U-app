@@ -219,6 +219,8 @@ interface MarketplaceContextValue {
   isPaymentsLoading: boolean;
   customerBalance: number;
   artisanBalance: number;
+  artisanHeldEscrow: number;
+  artisanSettlingTotal: number;
   transactions: WalletTransaction[];
   notifications: AppNotification[];
   notifPrefs: NotificationPrefs;
@@ -237,7 +239,12 @@ interface MarketplaceContextValue {
   payBookingEscrow: (
     bookingId: string,
     paymentMethod?: "card" | "bank_transfer" | "mobile_money" | "usdt"
-  ) => Promise<void>;
+  ) => Promise<{
+    paymentId: string;
+    isPaid: boolean;
+    status: string;
+    checkoutUrl?: string;
+  }>;
   releaseBookingEscrow: (paymentId: string) => Promise<void>;
   submitBookingReview: (input: CreateReviewPayload) => Promise<void>;
   updateBookingReview: (id: string, payload: UpdateReviewPayload) => Promise<void>;
@@ -870,15 +877,30 @@ export function MarketplaceProvider({
     if (isAuthenticated && paymentsQuery.data) {
       return paymentsQuery.data
         .filter(
-          (p) =>
-            p.escrowStatus === "released" ||
-            p.status === "settled" ||
-            p.escrowStatus === "held"
+          (p) => p.escrowStatus === "released" || p.status === "settled"
         )
         .reduce((sum, p) => sum + (p.artisanPayout || p.amount), 0);
     }
     return localArtisanBalance;
   }, [isAuthenticated, localArtisanBalance, paymentsQuery.data]);
+
+  const artisanHeldEscrow = useMemo(() => {
+    if (isAuthenticated && paymentsQuery.data) {
+      return paymentsQuery.data
+        .filter((p) => p.status === "escrowed" && p.escrowStatus === "held")
+        .reduce((sum, p) => sum + (p.artisanPayout || p.amount), 0);
+    }
+    return 0;
+  }, [isAuthenticated, paymentsQuery.data]);
+
+  const artisanSettlingTotal = useMemo(() => {
+    if (isAuthenticated && paymentsQuery.data) {
+      return paymentsQuery.data
+        .filter((p) => p.status === "settling")
+        .reduce((sum, p) => sum + (p.artisanPayout || p.amount), 0);
+    }
+    return 0;
+  }, [isAuthenticated, paymentsQuery.data]);
 
   const setRole = useCallback(
     (next: UserRole) => {
@@ -1202,11 +1224,17 @@ export function MarketplaceProvider({
       bookingId: string,
       paymentMethod: "card" | "bank_transfer" | "mobile_money" | "usdt" = "card"
     ) => {
-      await initPaymentMutation.mutateAsync({
+      const res = await initPaymentMutation.mutateAsync({
         bookingId,
         paymentMethod,
         currency: "NGN",
       });
+      return {
+        paymentId: res.verifiedPayment?.id || res.data.id,
+        isPaid: res.isPaid,
+        status: res.verifiedPayment?.status || res.data.status,
+        checkoutUrl: res.checkout?.checkoutUrl,
+      };
     },
     [initPaymentMutation]
   );
@@ -1509,6 +1537,8 @@ export function MarketplaceProvider({
         isPaymentsLoading: isAuthenticated && paymentsQuery.isLoading,
         customerBalance,
         artisanBalance,
+        artisanHeldEscrow,
+        artisanSettlingTotal,
         transactions,
         notifications,
         notifPrefs,

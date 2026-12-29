@@ -25,6 +25,7 @@ import {
 } from "../../components/motion";
 import { colors, gradients, shadows } from "../../constants/theme";
 import { useBookingFlow } from "../../context/BookingFlowContext";
+import { useMarketplace } from "../../context/MarketplaceContext";
 import { useDynamicIsland } from "../../motion/DynamicIslandContext";
 import { triggerSuccessHaptic } from "../../motion/haptics";
 import { playMotionSound } from "../../motion/sounds";
@@ -35,11 +36,57 @@ export default function BookingConfirmationScreen() {
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
   const { showIsland } = useDynamicIsland();
-  const { draft, pricing, confirmedBooking } = useBookingFlow();
+  const { isAuthenticated, payBookingEscrow } = useMarketplace();
+  const { draft, pricing, confirmedBooking, setConfirmedBooking } = useBookingFlow();
 
   const [celebrateTick, setCelebrateTick] = useState(0);
   const [liveEtaAlerts, setLiveEtaAlerts] = useState(true);
   const [remindBeforeArrival, setRemindBeforeArrival] = useState(true);
+  const [isRetryingPayment, setIsRetryingPayment] = useState(false);
+
+  const isPaymentPending = Boolean(
+    isAuthenticated &&
+      confirmedBooking?.isLiveApi &&
+      confirmedBooking.paymentStatus === "unpaid"
+  );
+
+  const handleRetryPayment = async () => {
+    if (!confirmedBooking || isRetryingPayment) return;
+    setIsRetryingPayment(true);
+    try {
+      const res = await payBookingEscrow(
+        confirmedBooking.id,
+        draft.paymentMethod === "bank_transfer" ? "bank_transfer" : "card"
+      );
+      if (res.isPaid) {
+        setConfirmedBooking({
+          ...confirmedBooking,
+          paymentStatus: "escrowed",
+        });
+        setCelebrateTick((t) => t + 1);
+        showIsland({
+          title: "Escrow Payment Funded!",
+          subtitle: `${draft.artisan.name} is locked in & protected`,
+          tone: "reward",
+        });
+      } else {
+        showIsland({
+          title: "Payment Still Pending",
+          subtitle: "Complete checkout in the browser to lock in escrow protection.",
+          tone: "warning",
+        });
+      }
+    } catch (err) {
+      showIsland({
+        title: "Payment Error",
+        subtitle:
+          err instanceof Error ? err.message : "Could not resume checkout.",
+        tone: "warning",
+      });
+    } finally {
+      setIsRetryingPayment(false);
+    }
+  };
 
   const sealScale = useSharedValue(0.6);
   const haloPulse = useSharedValue(0);
@@ -115,8 +162,12 @@ export default function BookingConfirmationScreen() {
       <View style={{ paddingTop: Math.max(insets.top + 4, 16) }}>
         <BookingStepHeader
           step={3}
-          title="Booking Confirmed"
-          subtitle="Payment protected & pro assigned"
+          title={isPaymentPending ? "Payment Pending" : "Booking Confirmed"}
+          subtitle={
+            isPaymentPending
+              ? "Complete Bachs.io checkout to fund escrow"
+              : "Payment protected & pro assigned"
+          }
           showBack={false}
         />
       </View>
@@ -142,13 +193,16 @@ export default function BookingConfirmationScreen() {
           </View>
 
           <Text style={styles.heroTitle}>
-            {draft.mode === "express"
-              ? "Artisan Dispatched!"
-              : "Appointment Locked In!"}
+            {isPaymentPending
+              ? "Complete Escrow Payment"
+              : draft.mode === "express"
+                ? "Artisan Dispatched!"
+                : "Appointment Locked In!"}
           </Text>
           <Text style={styles.heroSub}>
-            {draft.artisan.name} has been notified and your payment is held
-            safely until the job is done.
+            {isPaymentPending
+              ? `Your slot with ${draft.artisan.name} is reserved briefly. Complete payment now so your funds are held safely in escrow.`
+              : `${draft.artisan.name} has been notified and your payment is held safely until the job is done.`}
           </Text>
         </View>
 
@@ -213,7 +267,9 @@ export default function BookingConfirmationScreen() {
               </View>
               <View style={styles.priceBadge}>
                 <Text style={styles.priceBadgeVal}>{totalDisplay}</Text>
-                <Text style={styles.priceBadgeSub}>Protected</Text>
+                <Text style={styles.priceBadgeSub}>
+                  {isPaymentPending ? "Payment Pending" : "Protected"}
+                </Text>
               </View>
             </View>
 
@@ -277,19 +333,32 @@ export default function BookingConfirmationScreen() {
 
       {/* Pinned Safe-Area Glossy Bottom Dock */}
       <View style={[styles.bottomDock, { paddingBottom: bottomSafePad }]}>
-        <GlossyButton
-          title="Track Artisan Live"
-          variant="blue"
-          size="lg"
-          leftIcon="navigate"
-          rightIcon="arrow-forward"
-          onPress={() =>
-            router.replace(
-              `/booking-tracking/${encodeURIComponent(confirmedBooking?.id || draft.artisan.id)}` as any
-            )
-          }
-          style={{ marginBottom: 10 }}
-        />
+        {isPaymentPending ? (
+          <GlossyButton
+            title="Complete Payment Now"
+            variant="blue"
+            size="lg"
+            loading={isRetryingPayment}
+            leftIcon="card-outline"
+            rightIcon="arrow-forward"
+            onPress={handleRetryPayment}
+            style={{ marginBottom: 10 }}
+          />
+        ) : (
+          <GlossyButton
+            title="Track Artisan Live"
+            variant="blue"
+            size="lg"
+            leftIcon="navigate"
+            rightIcon="arrow-forward"
+            onPress={() =>
+              router.replace(
+                `/booking-tracking/${encodeURIComponent(confirmedBooking?.id || draft.artisan.id)}` as any
+              )
+            }
+            style={{ marginBottom: 10 }}
+          />
+        )}
         <GlossyButton
           title="View My Bookings"
           variant="whiteBlue"

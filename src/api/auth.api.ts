@@ -82,6 +82,7 @@ export interface ArtisanOnboardingPayload {
   longitude?: number;
   ninNumber?: string;
   bankName?: string;
+  bankCode?: string;
   bankAccountNumber?: string;
   bankAccountName?: string;
   kycSelfieUrl?: string;

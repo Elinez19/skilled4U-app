@@ -132,20 +132,25 @@ export default function BookingSummaryScreen() {
         paymentMethod: draft.paymentMethod,
       });
 
+      let finalPaymentStatus = created.paymentStatus;
       if (
         isAuthenticated &&
         created.isLiveApi &&
         (draft.paymentMethod === "card" ||
           draft.paymentMethod === "bank_transfer")
       ) {
-        await payBookingEscrow(
+        const payRes = await payBookingEscrow(
           created.id,
           draft.paymentMethod === "bank_transfer" ? "bank_transfer" : "card"
         );
+        finalPaymentStatus = payRes.isPaid ? "escrowed" : "unpaid";
       }
 
       setSlideStatus("done");
-      setConfirmedBooking(created);
+      setConfirmedBooking({
+        ...created,
+        paymentStatus: finalPaymentStatus,
+      });
 
       setTimeout(() => {
         router.replace("/booking/confirmation" as any);
@@ -276,21 +281,25 @@ export default function BookingSummaryScreen() {
                 {
                   id: "card",
                   label: "Debit / Credit Card",
-                  subtitle: "Instant protected card checkout",
+                  subtitle: "Instant protected card checkout via Bachs.io",
                   icon: "card-outline",
                 },
                 {
                   id: "bank_transfer",
                   label: "Bank Transfer",
-                  subtitle: "Pay via instant Nigerian bank transfer",
+                  subtitle: "Pay via instant Nigerian bank transfer (NIP)",
                   icon: "business-outline",
                 },
-                {
-                  id: "wallet",
-                  label: "Skilled4U Wallet",
-                  subtitle: `Available balance: ₦${customerBalance.toLocaleString()}`,
-                  icon: "wallet-outline",
-                },
+                ...(!isAuthenticated
+                  ? [
+                      {
+                        id: "wallet",
+                        label: "Demo Wallet",
+                        subtitle: `Demo balance: ₦${customerBalance.toLocaleString()}`,
+                        icon: "wallet-outline" as const,
+                      },
+                    ]
+                  : []),
               ]}
             />
 

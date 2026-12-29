@@ -9,6 +9,10 @@ import {
   useArtisanOnboardingMutation,
   useUploadKycDocumentMutation,
 } from "@/hooks/useAuth";
+import {
+  useNigerianBanks,
+  useResolveBankAccountMutation,
+} from "@/hooks/usePayments";
 import { resolveMediaUrl } from "@/lib/apiClient";
 import { artisanKycSchema, extractZodErrors } from "@/lib/validators/auth";
 import { useDynamicIsland } from "@/motion/DynamicIslandContext";
@@ -67,23 +71,23 @@ const ID_TYPE_OPTIONS: { label: string; value: KycIdType; subLabel: string }[] =
     },
   ];
 
-const NIGERIAN_BANKS = [
-  { label: "Guaranty Trust Bank (GTBank)", value: "GTBank" },
-  { label: "Access Bank", value: "Access Bank" },
-  { label: "Zenith Bank", value: "Zenith Bank" },
-  { label: "First Bank of Nigeria", value: "First Bank" },
-  { label: "United Bank for Africa (UBA)", value: "UBA" },
-  { label: "OPay Digital Bank", value: "OPay" },
-  { label: "Moniepoint MFB", value: "Moniepoint" },
-  { label: "Kuda Bank", value: "Kuda Bank" },
-  { label: "PalmPay", value: "PalmPay" },
-  { label: "Fidelity Bank", value: "Fidelity Bank" },
-  { label: "Stanbic IBTC Bank", value: "Stanbic IBTC" },
-  { label: "Sterling Bank", value: "Sterling Bank" },
-  { label: "Wema Bank", value: "Wema Bank" },
-  { label: "Polaris Bank", value: "Polaris Bank" },
-  { label: "First City Monument Bank (FCMB)", value: "FCMB" },
-  { label: "Providus Bank", value: "Providus Bank" },
+const FALLBACK_NIGERIAN_BANKS = [
+  { label: "Guaranty Trust Bank (GTBank)", value: "GTBank", code: "058" },
+  { label: "Access Bank", value: "Access Bank", code: "044" },
+  { label: "Zenith Bank", value: "Zenith Bank", code: "057" },
+  { label: "First Bank of Nigeria", value: "First Bank", code: "011" },
+  { label: "United Bank for Africa (UBA)", value: "UBA", code: "033" },
+  { label: "OPay Digital Bank", value: "OPay", code: "999992" },
+  { label: "Moniepoint MFB", value: "Moniepoint", code: "50515" },
+  { label: "Kuda Bank", value: "Kuda Bank", code: "50211" },
+  { label: "PalmPay", value: "PalmPay", code: "999991" },
+  { label: "Fidelity Bank", value: "Fidelity Bank", code: "070" },
+  { label: "Stanbic IBTC Bank", value: "Stanbic IBTC", code: "221" },
+  { label: "Sterling Bank", value: "Sterling Bank", code: "232" },
+  { label: "Wema Bank", value: "Wema Bank", code: "035" },
+  { label: "Polaris Bank", value: "Polaris Bank", code: "076" },
+  { label: "First City Monument Bank (FCMB)", value: "FCMB", code: "214" },
+  { label: "Providus Bank", value: "Providus Bank", code: "101" },
 ];
 
 const GUARANTOR_RELATIONSHIPS = [
@@ -120,16 +124,31 @@ export default function ArtisanKycScreen() {
   const artisan = artisanMeQuery.data ?? contextArtisan;
   const kycMutation = useArtisanOnboardingMutation();
   const uploadMutation = useUploadKycDocumentMutation();
+  const banksQuery = useNigerianBanks(isAuthenticated);
+  const resolveBankMutation = useResolveBankAccountMutation();
+
+  const bankOptions = React.useMemo(() => {
+    if (banksQuery.data && banksQuery.data.length > 0) {
+      return banksQuery.data.map((b) => ({
+        label: b.name,
+        value: b.name,
+        code: b.code,
+      }));
+    }
+    return FALLBACK_NIGERIAN_BANKS;
+  }, [banksQuery.data]);
 
   const [ninNumber, setNinNumber] = useState("");
   const [kycIdType, setKycIdType] = useState<KycIdType>("nin_slip");
   const [bankName, setBankName] = useState(artisan?.bankName || "");
+  const [bankCode, setBankCode] = useState(artisan?.bankCode || "");
   const [bankAccountNumber, setBankAccountNumber] = useState(
     artisan?.bankAccountNumber || ""
   );
   const [bankAccountName, setBankAccountName] = useState(
     artisan?.bankAccountName || artisan?.name || authUser?.name || ""
   );
+  const [bankResolveHint, setBankResolveHint] = useState<string | null>(null);
   const [selfieUrl, setSelfieUrl] = useState<string>(
     artisan?.kycSelfieUrl || ""
   );
@@ -169,6 +188,7 @@ export default function ArtisanKycScreen() {
   useEffect(() => {
     if (!artisan) return;
     if (!bankName && artisan.bankName) setBankName(artisan.bankName);
+    if (!bankCode && artisan.bankCode) setBankCode(artisan.bankCode);
     if (!bankAccountNumber && artisan.bankAccountNumber) {
       setBankAccountNumber(artisan.bankAccountNumber);
     }
@@ -343,6 +363,14 @@ export default function ArtisanKycScreen() {
       await kycMutation.mutateAsync({
         step: "kyc_submission",
         ...parsed.data,
+        bankCode:
+          bankCode ||
+          bankOptions.find(
+            (b) =>
+              b.value.toLowerCase() === bankName.toLowerCase() ||
+              b.label.toLowerCase() === bankName.toLowerCase()
+          )?.code ||
+          undefined,
         kycSelfieSource: selfieSource,
         tradeCertificateUrl: tradeCertUrl || undefined,
         kycProofOfAddressUrl: proofOfAddressUrl || undefined,
@@ -871,14 +899,48 @@ export default function ArtisanKycScreen() {
                 placeholder="e.g. 0123456789"
                 value={bankAccountNumber}
                 onChangeText={(val) => {
-                  setBankAccountNumber(val.replace(/\D/g, "").slice(0, 10));
+                  const digits = val.replace(/\D/g, "").slice(0, 10);
+                  setBankAccountNumber(digits);
+                  setBankResolveHint(null);
                   clearError("bankAccountNumber");
+                  const activeCode =
+                    bankCode ||
+                    bankOptions.find(
+                      (b) =>
+                        b.value.toLowerCase() === bankName.toLowerCase() ||
+                        b.label.toLowerCase() === bankName.toLowerCase()
+                    )?.code;
+                  if (digits.length === 10 && activeCode && isAuthenticated) {
+                    resolveBankMutation.mutate(
+                      { bankCode: activeCode, accountNumber: digits },
+                      {
+                        onSuccess: (res) => {
+                          if (res.resolved && res.accountName) {
+                            setBankAccountName(res.accountName);
+                            setBankResolveHint(`Verified: ${res.accountName}`);
+                            clearError("bankAccountName");
+                          } else if (res.message) {
+                            setBankResolveHint(res.message);
+                          }
+                        },
+                      }
+                    );
+                  }
                 }}
                 error={fieldErrors.bankAccountNumber}
                 keyboardType="number-pad"
                 maxLength={10}
                 leftIcon="business-outline"
               />
+              {resolveBankMutation.isPending ? (
+                <Text style={[styles.sectionHint, { marginTop: -8, marginBottom: 10 }]}>
+                  Verifying NUBAN account with Bachs.io...
+                </Text>
+              ) : bankResolveHint ? (
+                <Text style={[styles.sectionHint, { color: colors.brand.royal, marginTop: -8, marginBottom: 10 }]}>
+                  {bankResolveHint}
+                </Text>
+              ) : null}
 
               <InputField
                 label="Account Holder Name *"
@@ -959,9 +1021,16 @@ export default function ArtisanKycScreen() {
         onClose={() => setShowBankModal(false)}
         title="Select Settlement Bank"
         searchPlaceholder="Search Nigerian bank"
-        options={NIGERIAN_BANKS}
+        options={bankOptions}
         onSelect={(val) => {
           setBankName(val);
+          const matched = bankOptions.find(
+            (b) => b.value === val || b.label === val
+          );
+          if (matched?.code) {
+            setBankCode(matched.code);
+          }
+          setBankResolveHint(null);
           clearError("bankName");
         }}
       />

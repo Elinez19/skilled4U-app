@@ -52,8 +52,6 @@ const COMPLIMENT_CHECKS = [
   { id: "Fair Price", label: "Transparent & fair pricing", sub: "No surprise add-ons" },
 ];
 
-const TIP_OPTIONS = [0, 500, 1000, 2000];
-
 const HIRE_AGAIN_OPTIONS = [
   {
     id: "definitely",
@@ -119,8 +117,6 @@ export default function RateServiceScreen() {
     "Neat Work",
   ]);
   const [hireAgain, setHireAgain] = useState<WouldHireAgainOption>("definitely");
-  const [selectedTip, setSelectedTip] = useState(1000);
-  const [customTip, setCustomTip] = useState("");
   const [comment, setComment] = useState("");
   const [photos, setPhotos] = useState<string[]>([]);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
@@ -142,14 +138,6 @@ export default function RateServiceScreen() {
     setComment(existingReview.comment || "");
     setPhotos(Array.isArray(existingReview.images) ? existingReview.images : []);
     setShowPublicly(existingReview.isPublic !== false);
-    const savedTip = existingReview.tipAmount ?? 0;
-    if (TIP_OPTIONS.includes(savedTip)) {
-      setSelectedTip(savedTip);
-      setCustomTip("");
-    } else {
-      setSelectedTip(0);
-      setCustomTip(savedTip > 0 ? String(savedTip) : "");
-    }
   }, [existingReview]);
 
   const artisanName =
@@ -157,9 +145,6 @@ export default function RateServiceScreen() {
   const artisanTrade =
     existingReview?.serviceTitle ?? targetBooking?.service ?? "Plumbing Repair";
   const artisanAvatar = targetBooking?.avatar ?? images.artisanEmeka;
-  const resolvedTip = customTip.trim()
-    ? parseInt(customTip.replace(/[^0-9]/g, ""), 10) || 0
-    : selectedTip;
 
   const toggleTag = (tagId: string) => {
     setSelectedTags((prev) =>
@@ -301,7 +286,7 @@ export default function RateServiceScreen() {
             images: photos,
             wouldHireAgain: hireAgain,
             isPublic: showPublicly,
-            tipAmount: resolvedTip,
+            tipAmount: 0,
           });
         }
       }
@@ -314,9 +299,7 @@ export default function RateServiceScreen() {
         text1: isEditing ? "Review Updated!" : "Review Submitted!",
         text2: isEditing
           ? "Your changes have been saved."
-          : resolvedTip > 0
-            ? `Thank you! ₦${resolvedTip.toLocaleString()} tip & payment released.`
-            : "Thank you for rating your Skilled4U pro.",
+          : "Escrow payout initiated to your Skilled4U pro.",
       });
       showIsland({
         title: isEditing ? "Review Updated!" : "Review Submitted!",
@@ -577,51 +560,6 @@ export default function RateServiceScreen() {
               )}
             </View>
 
-            {/* Tip Selector (only for initial review submission) */}
-            {!isEditing ? (
-              <>
-                <Text style={styles.sectionLabel}>
-                  Add a Tip for {artisanName.split(" ")[0]}?
-                </Text>
-                <View style={styles.tipRow}>
-                  {TIP_OPTIONS.map((tip) => {
-                    const active = !customTip.trim() && selectedTip === tip;
-                    return (
-                      <Pressable
-                        key={tip}
-                        onPress={() => {
-                          triggerSelectionHaptic();
-                          playMotionSound("tick");
-                          setCustomTip("");
-                          setSelectedTip(tip);
-                        }}
-                        style={[styles.tipPill, active && styles.tipPillActive]}
-                      >
-                        <Text
-                          style={[
-                            styles.tipText,
-                            active && { color: "#FFFFFF" },
-                          ]}
-                        >
-                          {tip === 0 ? "No tip" : `₦${tip}`}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-
-                <GlossyInput
-                  label="Or Custom Tip Amount (₦)"
-                  optionalTag="(Optional)"
-                  leftIcon="gift-outline"
-                  keyboardType="numeric"
-                  value={customTip}
-                  onChangeText={(t) => setCustomTip(t.replace(/[^0-9]/g, ""))}
-                  placeholder="Enter custom tip e.g. 1500"
-                />
-              </>
-            ) : null}
-
             <GlossyCheckbox
               label="Display my review publicly on artisan profile"
               subtitle="Helps neighbors choose trusted professionals"
@@ -638,11 +576,6 @@ export default function RateServiceScreen() {
               isEditing
                 ? "Save Updated Review"
                 : "Submit Review & Release Payment"
-            }
-            rightBadge={
-              !isEditing && resolvedTip > 0
-                ? `+₦${resolvedTip.toLocaleString()} tip`
-                : undefined
             }
             variant="blue"
             size="lg"

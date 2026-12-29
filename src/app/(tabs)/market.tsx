@@ -1,5 +1,6 @@
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
+import { useRouter } from "expo-router";
 import React, { useCallback, useMemo, useState } from "react";
 import {
   Pressable,
@@ -23,17 +24,10 @@ import {
 import { colors, gradients, shadows } from "../../constants/theme";
 import { useMarketplace } from "../../context/MarketplaceContext";
 import { useDynamicIsland } from "../../motion/DynamicIslandContext";
-import { triggerLightHaptic, triggerSelectionHaptic } from "../../motion/haptics";
+import { triggerSelectionHaptic } from "../../motion/haptics";
 
 type ArtisanSubView = "wallet" | "earnings";
 type EarningsPeriod = "This Month" | "Last 3 Months" | "All Time";
-
-const CUSTOMER_WALLET_ACTIONS = [
-  { id: "send", label: "Send", icon: "paper-plane-outline" as const },
-  { id: "receive", label: "Receive", icon: "download-outline" as const },
-  { id: "transaction", label: "History", icon: "receipt-outline" as const },
-  { id: "cards", label: "Cards", icon: "card-outline" as const },
-];
 
 const CHART_BARS = [
   { id: 1, heightPct: 28 },
@@ -47,20 +41,28 @@ const CHART_BARS = [
 ];
 
 export default function WalletAndEarningsScreen() {
+  const router = useRouter();
   const { showIsland } = useDynamicIsland();
   const {
+    isAuthenticated,
     role,
     setRole,
+    artisanProfile,
     customerBalance,
     artisanBalance,
+    artisanHeldEscrow,
+    artisanSettlingTotal,
     transactions,
     bookings,
+    payments,
+    payBookingEscrow,
     topUpCustomerWallet,
     withdrawArtisanWallet,
     refreshMarketplace,
   } = useMarketplace();
 
   const [refreshing, setRefreshing] = useState(false);
+  const [payingBookingId, setPayingBookingId] = useState<string | null>(null);
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
@@ -85,6 +87,26 @@ export default function WalletAndEarningsScreen() {
     [transactions]
   );
 
+  const unpaidBookings = useMemo(
+    () =>
+      isAuthenticated && role === "customer"
+        ? bookings.filter(
+            (b) =>
+              b.isLiveApi &&
+              b.tab === "Upcoming" &&
+              b.paymentStatus === "unpaid"
+          )
+        : [],
+    [bookings, isAuthenticated, role]
+  );
+
+  const customerTotalPaid = useMemo(() => {
+    if (!isAuthenticated) return 0;
+    return payments
+      .filter((p) => p.escrowStatus === "released" || p.status === "settled")
+      .reduce((sum, p) => sum + p.amount, 0);
+  }, [isAuthenticated, payments]);
+
   const completedCount = useMemo(
     () => bookings.filter((b) => b.status === "Completed").length,
     [bookings]
@@ -94,31 +116,69 @@ export default function WalletAndEarningsScreen() {
     [bookings]
   );
 
-  const handleTopUpCustomer = () => {
-    topUpCustomerWallet(5000, "Instant Glossy Funding");
+  const maskedArtisanNuban = useMemo(() => {
+    const raw = artisanProfile?.bankAccountNumber?.trim();
+    if (!raw || raw.length < 4) return null;
+    return `•••• ${raw.slice(-4)}`;
+  }, [artisanProfile?.bankAccountNumber]);
+
+  const handlePayUnpaidBooking = async (bookingId: string) => {
+    if (payingBookingId) return;
+    setPayingBookingId(bookingId);
+    try {
+      const res = await payBookingEscrow(bookingId, "card");
+      if (res.isPaid) {
+        setCelebrateTick((t) => t + 1);
+        showIsland({
+          title: "Escrow Payment Funded!",
+          subtitle: "Your payment is now protected by Skilled4U Escrow",
+          tone: "reward",
+        });
+      } else {
+        showIsland({
+          title: "Payment Pending",
+          subtitle: "Complete checkout in the browser to secure this booking.",
+          tone: "warning",
+        });
+      }
+    } catch (err) {
+      showIsland({
+        title: "Checkout Error",
+        subtitle:
+          err instanceof Error ? err.message : "Could not initialize payment.",
+        tone: "warning",
+      });
+    } finally {
+      setPayingBookingId(null);
+    }
+  };
+
+  // Demo-only fallbacks when browsing unauthenticated
+  const handleTopUpCustomerDemo = () => {
+    topUpCustomerWallet(5000, "Demo Top Up");
     setCelebrateTick((t) => t + 1);
     showIsland({
-      title: "Wallet Topped Up!",
-      subtitle: "Ready for instant bookings",
+      title: "Demo Wallet Topped Up!",
+      subtitle: "Sign in to pay real bookings via Bachs.io",
       badgeText: "+₦5,000",
       tone: "reward",
     });
   };
 
-  const handleWithdrawArtisan = () => {
-    const ok = withdrawArtisanWallet(20000, "GTBank •••• 4821");
+  const handleWithdrawArtisanDemo = () => {
+    const ok = withdrawArtisanWallet(20000, "Demo GTBank •••• 4821");
     if (!ok) {
       showIsland({
         title: "Insufficient Balance",
-        subtitle: "Minimum quick withdrawal is ₦20,000",
+        subtitle: "Minimum quick demo withdrawal is ₦20,000",
         tone: "warning",
       });
       return;
     }
     setCelebrateTick((t) => t + 1);
     showIsland({
-      title: "Withdrawal Sent!",
-      subtitle: "Arriving in your bank account",
+      title: "Demo Withdrawal Sent!",
+      subtitle: "Sign in for live automatic bank payouts",
       badgeText: "-₦20,000",
       tone: "success",
     });
@@ -133,29 +193,33 @@ export default function WalletAndEarningsScreen() {
       <View className="flex-row items-center justify-between px-5 pt-2 pb-3">
         <View>
           <Text style={styles.eyebrow}>
-            {role === "artisan" ? "Wallet & Payouts" : "Skilled4U Wallet"}
+            {role === "artisan"
+              ? "Automatic 90% Bank Payouts"
+              : "Bachs.io Escrow Protection"}
           </Text>
           <Text style={styles.pageTitle}>
             {role === "customer"
-              ? "Wallet"
+              ? "Payments"
               : artisanView === "wallet"
-                ? "Wallet"
+                ? "Payouts"
                 : "Earnings"}
           </Text>
         </View>
 
-        <Pressable
-          onPress={() => {
-            triggerSelectionHaptic();
-            setRole(role === "customer" ? "artisan" : "customer");
-          }}
-          style={styles.roleSwitchPill}
-        >
-          <Ionicons name="swap-horizontal" size={14} color={colors.brand.royal} />
-          <Text style={styles.roleSwitchText}>
-            {role === "artisan" ? "Artisan" : "Client"}
-          </Text>
-        </Pressable>
+        {!isAuthenticated ? (
+          <Pressable
+            onPress={() => {
+              triggerSelectionHaptic();
+              setRole(role === "customer" ? "artisan" : "customer");
+            }}
+            style={styles.roleSwitchPill}
+          >
+            <Ionicons name="swap-horizontal" size={14} color={colors.brand.royal} />
+            <Text style={styles.roleSwitchText}>
+              {role === "artisan" ? "Artisan" : "Client"}
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
 
       {/* Artisan Sub-View Toggle */}
@@ -189,7 +253,7 @@ export default function WalletAndEarningsScreen() {
                     minimumFontScale={0.8}
                     maxFontSizeMultiplier={1.15}
                   >
-                    {v === "wallet" ? "Wallet & Withdraw" : "Earnings Analytics"}
+                    {v === "wallet" ? "Payouts & Bank" : "Earnings Analytics"}
                   </Text>
                 </Pressable>
               );
@@ -212,204 +276,390 @@ export default function WalletAndEarningsScreen() {
       >
         {role === "customer" ? (
           <>
-            {/* Glossy Blue Hero Wallet Card with RollingNumber + SlideToConfirm */}
+            {/* Customer Escrow Hero Card */}
             <GlossyCard
               variant="blue"
-              style={{ marginBottom: 18 }}
+              style={{ marginBottom: 16 }}
               contentStyle={{ padding: 20 }}
             >
-              <Text style={styles.heroCardEyebrow}>Available Balance</Text>
+              <Text style={styles.heroCardEyebrow}>
+                {isAuthenticated
+                  ? "Currently Held Safely in Escrow"
+                  : "Demo Balance"}
+              </Text>
               <RollingNumber
                 value={`₦${customerBalance.toLocaleString()}`}
                 fontSize={38}
                 color="#FFFFFF"
-                style={{ marginBottom: 14 }}
+                style={{ marginBottom: 10 }}
               />
-              <SlideToConfirm
-                label="Slide to add ₦5,000"
-                variant="glass"
-                icon="add"
-                onConfirm={handleTopUpCustomer}
-                resetAfterConfirm
-              />
+              {isAuthenticated ? (
+                <View style={styles.heroBadgeRow}>
+                  <View style={styles.heroInfoPill}>
+                    <Ionicons
+                      name="shield-checkmark"
+                      size={14}
+                      color="#FFFFFF"
+                    />
+                    <Text style={styles.heroInfoText}>
+                      Released only after Handshake PIN & review
+                    </Text>
+                  </View>
+                </View>
+              ) : (
+                <SlideToConfirm
+                  label="Slide to add ₦5,000 (Demo)"
+                  variant="glass"
+                  icon="add"
+                  onConfirm={handleTopUpCustomerDemo}
+                  resetAfterConfirm
+                />
+              )}
             </GlossyCard>
 
-            {/* 4 Glossy Quick Actions */}
-            <View className="flex-row justify-between mb-6">
-              {CUSTOMER_WALLET_ACTIONS.map((action) => (
-                <GlossyCard
-                  key={action.id}
-                  variant="white"
-                  borderRadius={20}
-                  onPress={() => {
-                    triggerLightHaptic();
-                    showIsland({
-                      title: action.label,
-                      subtitle: `Skilled4U ${action.label} ready`,
-                      tone: "info",
-                    });
-                  }}
-                  style={styles.actionCard}
-                  contentStyle={styles.actionInner}
-                >
-                  <View style={styles.actionIconWrap}>
-                    <Ionicons
-                      name={action.icon}
-                      size={20}
-                      color={colors.brand.royal}
-                    />
-                  </View>
-                  <Text style={styles.actionLabel}>{action.label}</Text>
-                </GlossyCard>
-              ))}
-            </View>
-
-            <Text style={styles.sectionTitle}>This Week</Text>
-
-            {customerTx.map((tx, idx) => (
-              <Animated.View
-                key={tx.id}
-                entering={FadeInUp.delay(idx * 40).duration(240)}
-              >
+            {/* Real Escrow Summary Metrics for Authenticated Customers */}
+            {isAuthenticated ? (
+              <View className="flex-row justify-between mb-5">
                 <GlossyCard
                   variant="white"
                   borderRadius={22}
-                  style={{ marginBottom: 10 }}
-                  contentStyle={styles.txRow}
+                  style={styles.halfStat}
+                  contentStyle={{ padding: 15 }}
                 >
-                  <View className="flex-row items-center flex-1 mr-3">
-                    <View
+                  <Text style={styles.statLabel}>Completed Payments</Text>
+                  <Text style={styles.statValueSmall}>
+                    ₦{customerTotalPaid.toLocaleString()}
+                  </Text>
+                </GlossyCard>
+
+                <GlossyCard
+                  variant="white"
+                  borderRadius={22}
+                  style={styles.halfStat}
+                  contentStyle={{ padding: 15 }}
+                >
+                  <Text style={styles.statLabel}>Unpaid Bookings</Text>
+                  <Text style={styles.statValueSmall}>
+                    {unpaidBookings.length}
+                  </Text>
+                </GlossyCard>
+              </View>
+            ) : null}
+
+            {/* Unpaid Bookings Action Queue ("Pay Now") */}
+            {unpaidBookings.length > 0 ? (
+              <View style={{ marginBottom: 18 }}>
+                <Text style={styles.sectionTitle}>Action Required — Pay Escrow</Text>
+                {unpaidBookings.map((bk) => (
+                  <GlossyCard
+                    key={bk.id}
+                    variant="white"
+                    borderRadius={22}
+                    style={{ marginBottom: 10 }}
+                    contentStyle={{ padding: 15 }}
+                  >
+                    <View className="flex-row items-center justify-between mb-3">
+                      <View className="flex-1 mr-3">
+                        <Text style={styles.txTitle}>{bk.service}</Text>
+                        <Text style={styles.txSub}>
+                          {bk.artisanName} • {bk.dateTime}
+                        </Text>
+                      </View>
+                      <Text style={[styles.txAmount, { color: colors.brand.royal }]}>
+                        {bk.price}
+                      </Text>
+                    </View>
+                    <GlossyButton
+                      title="Pay via Bachs.io Escrow"
+                      variant="blue"
+                      size="sm"
+                      leftIcon="card-outline"
+                      loading={payingBookingId === bk.id}
+                      onPress={() => handlePayUnpaidBooking(bk.id)}
+                    />
+                  </GlossyCard>
+                ))}
+              </View>
+            ) : null}
+
+            <Text style={styles.sectionTitle}>Payment History</Text>
+
+            {customerTx.length === 0 ? (
+              <GlossyCard
+                variant="white"
+                borderRadius={22}
+                contentStyle={{ padding: 20, alignItems: "center" }}
+              >
+                <Ionicons
+                  name="receipt-outline"
+                  size={28}
+                  color={colors.brand.royal}
+                />
+                <Text style={[styles.txTitle, { marginTop: 8 }]}>
+                  No payments yet
+                </Text>
+                <Text style={[styles.txSub, { textAlign: "center", marginTop: 4 }]}>
+                  Book a verified artisan and fund escrow securely via Card or
+                  Bank Transfer.
+                </Text>
+              </GlossyCard>
+            ) : (
+              customerTx.map((tx, idx) => (
+                <Animated.View
+                  key={tx.id}
+                  entering={FadeInUp.delay(idx * 40).duration(240)}
+                >
+                  <GlossyCard
+                    variant="white"
+                    borderRadius={22}
+                    style={{ marginBottom: 10 }}
+                    contentStyle={styles.txRow}
+                  >
+                    <View className="flex-row items-center flex-1 mr-3">
+                      <View
+                        style={[
+                          styles.txIconWrap,
+                          {
+                            backgroundColor: tx.isCredit
+                              ? colors.semantic.successBg
+                              : colors.brand.iceTint,
+                          },
+                        ]}
+                      >
+                        <Ionicons
+                          name={tx.icon}
+                          size={19}
+                          color={
+                            tx.isCredit
+                              ? colors.semantic.success
+                              : colors.brand.royal
+                          }
+                        />
+                      </View>
+                      <View className="flex-1">
+                        <Text style={styles.txTitle}>{tx.title}</Text>
+                        <Text style={styles.txSub}>{tx.subtitle}</Text>
+                        <Text style={styles.txDate}>{tx.dateTime}</Text>
+                      </View>
+                    </View>
+
+                    <Text
                       style={[
-                        styles.txIconWrap,
+                        styles.txAmount,
                         {
-                          backgroundColor: tx.isCredit
-                            ? colors.semantic.successBg
-                            : colors.brand.iceTint,
+                          color: tx.isCredit
+                            ? colors.semantic.success
+                            : colors.brand.ink,
                         },
                       ]}
                     >
-                      <Ionicons
-                        name={tx.icon}
-                        size={19}
-                        color={
-                          tx.isCredit
-                            ? colors.semantic.success
-                            : colors.brand.royal
-                        }
-                      />
-                    </View>
-                    <View className="flex-1">
-                      <Text style={styles.txTitle}>{tx.title}</Text>
-                      <Text style={styles.txSub}>{tx.subtitle}</Text>
-                      <Text style={styles.txDate}>{tx.dateTime}</Text>
-                    </View>
-                  </View>
-
-                  <Text
-                    style={[
-                      styles.txAmount,
-                      {
-                        color: tx.isCredit
-                          ? colors.semantic.success
-                          : colors.brand.ink,
-                      },
-                    ]}
-                  >
-                    {tx.amount}
-                  </Text>
-                </GlossyCard>
-              </Animated.View>
-            ))}
+                      {tx.amount}
+                    </Text>
+                  </GlossyCard>
+                </Animated.View>
+              ))
+            )}
           </>
         ) : artisanView === "wallet" ? (
           <>
+            {/* Artisan Payouts Hero Card */}
             <GlossyCard
               variant="blue"
               style={{ marginBottom: 14 }}
               contentStyle={{ padding: 20 }}
             >
-              <Text style={styles.heroCardEyebrow}>Withdrawable Earnings</Text>
+              <Text style={styles.heroCardEyebrow}>
+                {isAuthenticated
+                  ? "Total Settled to Your Bank (90% Net)"
+                  : "Demo Withdrawable Earnings"}
+              </Text>
               <RollingNumber
                 value={`₦${artisanBalance.toLocaleString()}`}
                 fontSize={38}
                 color="#FFFFFF"
-                style={{ marginBottom: 14 }}
+                style={{ marginBottom: 12 }}
               />
-              <SlideToConfirm
-                label="Slide to withdraw ₦20,000"
-                variant="glass"
-                icon="arrow-up"
-                onConfirm={handleWithdrawArtisan}
-                resetAfterConfirm
-              />
+              {isAuthenticated ? (
+                <View style={styles.heroInfoPill}>
+                  <Ionicons name="business-outline" size={14} color="#FFFFFF" />
+                  <Text style={styles.heroInfoText}>
+                    Auto-disbursed via Bachs.io NIP on escrow release
+                  </Text>
+                </View>
+              ) : (
+                <SlideToConfirm
+                  label="Slide to withdraw ₦20,000 (Demo)"
+                  variant="glass"
+                  icon="arrow-up"
+                  onConfirm={handleWithdrawArtisanDemo}
+                  resetAfterConfirm
+                />
+              )}
             </GlossyCard>
 
-            <GlossyButton
-              title="Custom Bank Withdrawal"
-              variant="whiteBlue"
-              size="md"
-              leftIcon="business-outline"
-              rightIcon="chevron-forward"
-              onPress={() => setShowWithdrawModal(true)}
-              style={{ marginBottom: 20 }}
-            />
+            {/* Accurate Artisan Escrow Buckets */}
+            {isAuthenticated ? (
+              <>
+                <View className="flex-row justify-between mb-3.5">
+                  <GlossyCard
+                    variant="white"
+                    borderRadius={22}
+                    style={styles.halfStat}
+                    contentStyle={{ padding: 15 }}
+                  >
+                    <Text style={styles.statLabel}>Held in Escrow</Text>
+                    <Text style={styles.statValueSmall}>
+                      ₦{artisanHeldEscrow.toLocaleString()}
+                    </Text>
+                  </GlossyCard>
 
-            <Text style={styles.sectionTitle}>Recent Payouts</Text>
+                  <GlossyCard
+                    variant="white"
+                    borderRadius={22}
+                    style={styles.halfStat}
+                    contentStyle={{ padding: 15 }}
+                  >
+                    <Text style={styles.statLabel}>Processing Bank Transfer</Text>
+                    <Text style={styles.statValueSmall}>
+                      ₦{artisanSettlingTotal.toLocaleString()}
+                    </Text>
+                  </GlossyCard>
+                </View>
 
-            {artisanTx.map((tx, idx) => (
-              <Animated.View
-                key={tx.id}
-                entering={FadeInUp.delay(idx * 40).duration(240)}
-              >
+                {/* Verified Settlement Bank Card */}
                 <GlossyCard
                   variant="white"
                   borderRadius={22}
-                  style={{ marginBottom: 10 }}
-                  contentStyle={styles.txRow}
+                  style={{ marginBottom: 18 }}
+                  contentStyle={{ padding: 16 }}
                 >
-                  <View className="flex-row items-center flex-1 mr-3">
-                    <View
+                  <View className="flex-row items-center justify-between mb-1.5">
+                    <Text style={styles.statLabel}>Settlement Bank Account</Text>
+                    <View style={styles.verifiedTag}>
+                      <Ionicons
+                        name={
+                          artisanProfile?.bankVerified
+                            ? "checkmark-circle"
+                            : "time-outline"
+                        }
+                        size={13}
+                        color={colors.brand.royal}
+                      />
+                      <Text style={styles.verifiedTagText}>
+                        {artisanProfile?.bankVerified ? "Verified" : "Pending"}
+                      </Text>
+                    </View>
+                  </View>
+                  <Text style={styles.txTitle}>
+                    {artisanProfile?.bankName
+                      ? `${artisanProfile.bankName} ${maskedArtisanNuban || ""}`
+                      : "No settlement bank linked yet"}
+                  </Text>
+                  <Text style={styles.txSub}>
+                    {artisanProfile?.bankAccountName ||
+                      "Complete KYC verification to receive automatic 90% payouts."}
+                  </Text>
+                  {!artisanProfile?.bankName ? (
+                    <GlossyButton
+                      title="Set Up Payout Bank in KYC"
+                      variant="whiteBlue"
+                      size="sm"
+                      onPress={() => router.push("/artisan-kyc" as any)}
+                      style={{ marginTop: 12 }}
+                    />
+                  ) : null}
+                </GlossyCard>
+              </>
+            ) : (
+              <GlossyButton
+                title="Custom Bank Withdrawal (Demo)"
+                variant="whiteBlue"
+                size="md"
+                leftIcon="business-outline"
+                rightIcon="chevron-forward"
+                onPress={() => setShowWithdrawModal(true)}
+                style={{ marginBottom: 20 }}
+              />
+            )}
+
+            <Text style={styles.sectionTitle}>Recent Job Payouts</Text>
+
+            {artisanTx.length === 0 ? (
+              <GlossyCard
+                variant="white"
+                borderRadius={22}
+                contentStyle={{ padding: 20, alignItems: "center" }}
+              >
+                <Ionicons
+                  name="cash-outline"
+                  size={28}
+                  color={colors.brand.royal}
+                />
+                <Text style={[styles.txTitle, { marginTop: 8 }]}>
+                  No payouts recorded yet
+                </Text>
+                <Text style={[styles.txSub, { textAlign: "center", marginTop: 4 }]}>
+                  Once customers fund bookings and confirm completion with their
+                  4-digit PIN, your 90% payout lands automatically in your bank
+                  account.
+                </Text>
+              </GlossyCard>
+            ) : (
+              artisanTx.map((tx, idx) => (
+                <Animated.View
+                  key={tx.id}
+                  entering={FadeInUp.delay(idx * 40).duration(240)}
+                >
+                  <GlossyCard
+                    variant="white"
+                    borderRadius={22}
+                    style={{ marginBottom: 10 }}
+                    contentStyle={styles.txRow}
+                  >
+                    <View className="flex-row items-center flex-1 mr-3">
+                      <View
+                        style={[
+                          styles.txIconWrap,
+                          {
+                            backgroundColor: tx.isCredit
+                              ? colors.brand.iceTint
+                              : colors.semantic.errorBg,
+                          },
+                        ]}
+                      >
+                        <Ionicons
+                          name={tx.icon}
+                          size={19}
+                          color={
+                            tx.isCredit
+                              ? colors.brand.royal
+                              : colors.semantic.error
+                          }
+                        />
+                      </View>
+                      <View className="flex-1">
+                        <Text style={styles.txTitle}>{tx.title}</Text>
+                        <Text style={styles.txSub}>{tx.subtitle}</Text>
+                        <Text style={styles.txDate}>{tx.dateTime}</Text>
+                      </View>
+                    </View>
+
+                    <Text
                       style={[
-                        styles.txIconWrap,
+                        styles.txAmount,
                         {
-                          backgroundColor: tx.isCredit
-                            ? colors.brand.iceTint
-                            : colors.semantic.errorBg,
+                          color: tx.isCredit
+                            ? colors.semantic.success
+                            : colors.semantic.error,
                         },
                       ]}
                     >
-                      <Ionicons
-                        name={tx.icon}
-                        size={19}
-                        color={
-                          tx.isCredit
-                            ? colors.brand.royal
-                            : colors.semantic.error
-                        }
-                      />
-                    </View>
-                    <View className="flex-1">
-                      <Text style={styles.txTitle}>{tx.title}</Text>
-                      <Text style={styles.txSub}>{tx.subtitle}</Text>
-                      <Text style={styles.txDate}>{tx.dateTime}</Text>
-                    </View>
-                  </View>
-
-                  <Text
-                    style={[
-                      styles.txAmount,
-                      {
-                        color: tx.isCredit
-                          ? colors.semantic.success
-                          : colors.semantic.error,
-                      },
-                    ]}
-                  >
-                    {tx.amount}
-                  </Text>
-                </GlossyCard>
-              </Animated.View>
-            ))}
+                      {tx.amount}
+                    </Text>
+                  </GlossyCard>
+                </Animated.View>
+              ))
+            )}
           </>
         ) : (
           <>
@@ -419,7 +669,7 @@ export default function WalletAndEarningsScreen() {
               contentStyle={styles.analyticsHero}
             >
               <View>
-                <Text style={styles.heroCardEyebrow}>Total Earnings</Text>
+                <Text style={styles.heroCardEyebrow}>Settled Earnings</Text>
                 <RollingNumber
                   value={`₦${artisanBalance.toLocaleString()}`}
                   fontSize={32}
@@ -530,19 +780,21 @@ export default function WalletAndEarningsScreen() {
         )}
       </ScrollView>
 
-      <WithdrawFundsModal
-        visible={showWithdrawModal}
-        availableBalance={artisanBalance}
-        onClose={() => setShowWithdrawModal(false)}
-        onSuccessWithdrawal={(amt, bank) => {
-          setCelebrateTick((t) => t + 1);
-          showIsland({
-            title: "Withdrawal Sent!",
-            subtitle: `₦${amt.toLocaleString()} → ${bank}`,
-            tone: "reward",
-          });
-        }}
-      />
+      {!isAuthenticated ? (
+        <WithdrawFundsModal
+          visible={showWithdrawModal}
+          availableBalance={artisanBalance}
+          onClose={() => setShowWithdrawModal(false)}
+          onSuccessWithdrawal={(amt, bank) => {
+            setCelebrateTick((t) => t + 1);
+            showIsland({
+              title: "Demo Withdrawal Sent!",
+              subtitle: `₦${amt.toLocaleString()} → ${bank}`,
+              tone: "reward",
+            });
+          }}
+        />
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -614,27 +866,37 @@ const styles = StyleSheet.create({
     color: "rgba(235, 245, 255, 0.88)",
     marginBottom: 4,
   },
-  actionCard: {
-    width: "23.5%",
-  },
-  actionInner: {
+  heroBadgeRow: {
+    flexDirection: "row",
     alignItems: "center",
-    paddingVertical: 13,
-    paddingHorizontal: 4,
   },
-  actionIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 14,
+  heroInfoPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "rgba(255,255,255,0.18)",
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  heroInfoText: {
+    fontFamily: "Poppins-Medium",
+    fontSize: 11.5,
+    color: "#FFFFFF",
+  },
+  verifiedTag: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
     backgroundColor: colors.brand.iceTint,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 7,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 999,
   },
-  actionLabel: {
+  verifiedTagText: {
     fontFamily: "Poppins-SemiBold",
     fontSize: 11,
-    color: colors.brand.ink,
+    color: colors.brand.royal,
   },
   sectionTitle: {
     fontFamily: "Poppins-Bold",
@@ -731,6 +993,11 @@ const styles = StyleSheet.create({
   statValue: {
     fontFamily: "Poppins-Bold",
     fontSize: 24,
+    color: colors.brand.ink,
+  },
+  statValueSmall: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 20,
     color: colors.brand.ink,
   },
   axisLabel: {

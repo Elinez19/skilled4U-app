@@ -146,8 +146,11 @@ export interface ApiArtisan {
   termsAcceptedAt?: string | null;
   termsVersion?: string | null;
   bankName: string | null;
+  bankCode?: string | null;
   bankAccountNumber: string | null;
   bankAccountName: string | null;
+  bankAccountVerifiedName?: string | null;
+  bachsPayoutDestinationId?: string | null;
   bankVerified?: boolean;
   createdAt: string;
   updatedAt: string;
@@ -298,6 +301,7 @@ export type PaymentRecordStatus =
   | "settling"
   | "settled"
   | "failed"
+  | "refund_pending"
   | "refunded";
 
 export type EscrowStatus = "pending" | "held" | "released" | "refunded";
@@ -306,6 +310,10 @@ export interface ApiPayment {
   id: string;
   reference: string;
   bachsTransactionId: string | null;
+  bachsCheckoutSessionId?: string | null;
+  bachsChargeId?: string | null;
+  bachsPayoutId?: string | null;
+  bachsRefundId?: string | null;
   bookingId: string | null;
   clientName: string;
   clientEmail: string;
@@ -314,14 +322,31 @@ export interface ApiPayment {
   amount: number;
   platformFee: number;
   artisanPayout: number;
+  gatewayFee?: number;
   currency: "NGN" | "USD" | "GHS" | "KES" | "USDT";
   paymentMethod: "card" | "bank_transfer" | "mobile_money" | "usdt";
   status: PaymentRecordStatus;
   escrowStatus: EscrowStatus;
   checkoutUrl: string | null;
+  payoutFailureReason?: string | null;
   paidAt: string | null;
   releasedAt: string | null;
+  refundedAt?: string | null;
+  autoReleaseAt?: string | null;
   createdAt: string;
+}
+
+export interface ApiBankOption {
+  code: string;
+  name: string;
+}
+
+export interface ApiResolveBankAccountResponse {
+  resolved: boolean;
+  accountName: string | null;
+  accountNumber: string;
+  message: string | null;
+  mode: string;
 }
 
 export type WouldHireAgainOption = "definitely" | "probably" | "maybe" | "no";
