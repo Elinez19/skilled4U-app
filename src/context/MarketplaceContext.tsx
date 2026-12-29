@@ -49,6 +49,7 @@ import {
   mapApiCategoryToUi,
   mapBookingStatusToTab,
 } from "../lib/mappers";
+import { resolveMediaUrl } from "../lib/apiClient";
 import type {
   ApiArtisan,
   ApiBooking,
@@ -181,6 +182,8 @@ interface MarketplaceContextValue {
   setRole: (next: UserRole) => void;
   userName: string;
   userEmail: string;
+  userAvatar: string | null;
+  setUserAvatar: (uri: string | null) => void;
   savedAddress: string;
   setSavedAddress: (addr: string) => void;
   coords: { lat: number; lon: number };
@@ -598,6 +601,8 @@ export function MarketplaceProvider({
   // 2. Local client UI & guest-mode fallback state
   const [localRole, setLocalRoleState] = useState<UserRole>("customer");
   const [localUserName, setLocalUserName] = useState("Elijah A.");
+  const [localUserAvatar, setLocalUserAvatar] = useState<string | null>(null);
+  const [localDraftEmail, setLocalDraftEmail] = useState<string | null>(null);
   const [savedAddress, setSavedAddressState] = useState(
     "12 Freedom Street, Wuse 2, Abuja"
   );
@@ -693,6 +698,10 @@ export function MarketplaceProvider({
           if (d.role === "artisan" || d.role === "customer")
             setLocalRoleState(d.role);
           if (d.fullName) setLocalUserName(d.fullName);
+          if (typeof d.email === "string") setLocalDraftEmail(d.email);
+          if (typeof d.avatar === "string" && d.avatar.trim()) {
+            setLocalUserAvatar(d.avatar);
+          }
           if (d.address) setSavedAddressState(d.address);
         }
         if (locRaw) {
@@ -728,6 +737,62 @@ export function MarketplaceProvider({
   const role: UserRole = authUser ? toMobileRole(authUser.role) : localRole;
   const userName = authUser?.name || localUserName;
   const userEmail = authUser?.email || "elijah@skilled4u.app";
+
+  const userAvatar = useMemo(() => {
+    const normalize = (raw: string | null | undefined): string | null => {
+      if (!raw) return null;
+      const trimmed = raw.trim();
+      if (!trimmed || trimmed.endsWith(".svg")) return null;
+      return resolveMediaUrl(trimmed);
+    };
+
+    const fromAuthUser = normalize(authUser?.image);
+    if (fromAuthUser) return fromAuthUser;
+
+    const fromArtisanProfile =
+      role === "artisan" ? normalize(artisanProfile?.profileImage) : null;
+    if (fromArtisanProfile) return fromArtisanProfile;
+
+    if (
+      authUser &&
+      localDraftEmail &&
+      localDraftEmail.toLowerCase() !== authUser.email.toLowerCase()
+    ) {
+      return null;
+    }
+
+    return normalize(localUserAvatar);
+  }, [
+    artisanProfile?.profileImage,
+    authUser,
+    localDraftEmail,
+    localUserAvatar,
+    role,
+  ]);
+
+  const setUserAvatar = useCallback(
+    (uri: string | null) => {
+      const next = uri && uri.trim() ? uri.trim() : null;
+      setLocalUserAvatar(next);
+      if (authUser?.email) {
+        setLocalDraftEmail(authUser.email);
+      }
+      AsyncStorage.getItem("skilled4u_user_draft")
+        .then((raw) => {
+          const existing = raw ? JSON.parse(raw) : {};
+          return AsyncStorage.setItem(
+            "skilled4u_user_draft",
+            JSON.stringify({
+              ...existing,
+              ...(authUser?.email ? { email: authUser.email } : {}),
+              avatar: next,
+            })
+          );
+        })
+        .catch(() => {});
+    },
+    [authUser?.email]
+  );
 
   const categories: Category[] = useMemo(() => {
     if (categoriesQuery.data && categoriesQuery.data.length > 0) {
@@ -1336,6 +1401,8 @@ export function MarketplaceProvider({
         setRole,
         userName,
         userEmail,
+        userAvatar,
+        setUserAvatar,
         savedAddress,
         setSavedAddress,
         coords,

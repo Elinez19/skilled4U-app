@@ -134,6 +134,22 @@ export default function SignInScreen() {
         portal: role,
       });
 
+      const existingDraftRaw = await AsyncStorage.getItem(
+        "skilled4u_user_draft"
+      ).catch(() => null);
+      const existingDraft = existingDraftRaw ? JSON.parse(existingDraftRaw) : null;
+      const preservedLocalAvatar =
+        existingDraft?.email &&
+        existingDraft.email.toLowerCase() === session.user.email.toLowerCase()
+          ? existingDraft.avatar || null
+          : null;
+      const serverAvatar =
+        session.user.image ||
+        (session.artisanProfile?.profileImage &&
+        !session.artisanProfile.profileImage.endsWith(".svg")
+          ? session.artisanProfile.profileImage
+          : null);
+
       await AsyncStorage.setItem(
         "skilled4u_user_draft",
         JSON.stringify({
@@ -141,6 +157,7 @@ export default function SignInScreen() {
           email: session.user.email,
           role: session.user.role === "artisan" ? "artisan" : "customer",
           address: session.user.address || session.user.city || "",
+          avatar: serverAvatar || preservedLocalAvatar,
         })
       ).catch(() => {});
 

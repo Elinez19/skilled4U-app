@@ -19,9 +19,6 @@ import { useDynamicIsland } from "../../motion/DynamicIslandContext";
 import { triggerLightHaptic, triggerSelectionHaptic } from "../../motion/haptics";
 import { playMotionSound } from "../../motion/sounds";
 import {
-  AVATAR_BADGE_OPTIONS,
-  AvatarBadgeOption,
-  AvatarBadgePickerModal,
   CustomQuoteModal,
   DEFAULT_SMART_FILTERS,
   JobLeadDetailsModal,
@@ -59,6 +56,7 @@ export function ArtisanHomeView({
     isArtisanVerified,
     artisanProfile,
     artisanBalance,
+    userAvatar,
     appliedJobIds,
     applyToJobLead,
     toggleArtisanOnline,
@@ -125,10 +123,6 @@ export function ArtisanHomeView({
     null
   );
   const [showNotifPrefs, setShowNotifPrefs] = useState(false);
-  const [showAvatarPicker, setShowAvatarPicker] = useState(false);
-  const [selectedBadge, setSelectedBadge] = useState<AvatarBadgeOption>(
-    AVATAR_BADGE_OPTIONS[0]
-  );
   const [celebrateTick, setCelebrateTick] = useState(0);
 
   const drawerItems: TopDrawerNotificationItem[] = useMemo(
@@ -202,26 +196,22 @@ export function ArtisanHomeView({
           onPress={() => {
             triggerLightHaptic();
             playMotionSound("tap");
-            setShowAvatarPicker(true);
+            router.push("/(tabs)/account");
           }}
           style={styles.avatarRing}
         >
           <LinearGradient
-            colors={[...selectedBadge.gradient]}
+            colors={[...gradients.glossyBlue]}
             style={StyleSheet.absoluteFill}
           />
-          {selectedBadge.image ? (
+          {userAvatar ? (
             <Image
-              source={selectedBadge.image}
+              source={{ uri: userAvatar }}
               style={styles.avatarImg}
               resizeMode="cover"
             />
           ) : (
-            <Ionicons
-              name={selectedBadge.icon ?? "construct"}
-              size={20}
-              color="#FFFFFF"
-            />
+            <Ionicons name="person" size={20} color="#FFFFFF" />
           )}
         </Pressable>
 
@@ -878,21 +868,6 @@ export function ArtisanHomeView({
       <NotificationPreferencesModal
         visible={showNotifPrefs}
         onClose={() => setShowNotifPrefs(false)}
-      />
-
-      <AvatarBadgePickerModal
-        visible={showAvatarPicker}
-        selectedId={selectedBadge.id}
-        onClose={() => setShowAvatarPicker(false)}
-        onConfirm={(opt) => {
-          setSelectedBadge(opt);
-          showIsland({
-            title: "Pro Badge Updated",
-            subtitle: `${opt.label} saved`,
-            avatar: opt.image,
-            tone: "success",
-          });
-        }}
       />
 
       <SmartFilterModal

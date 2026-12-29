@@ -4,14 +4,9 @@ import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import {
-  AVATAR_BADGE_OPTIONS,
-  AvatarBadgeOption,
-  AvatarBadgePickerModal,
-  NotificationPreferencesModal,
-} from "../../components/modals";
+import { NotificationPreferencesModal } from "../../components/modals";
 import { GlossyBackdrop, GlossyCard } from "../../components/motion";
-import { colors, shadows } from "../../constants/theme";
+import { colors, gradients, shadows } from "../../constants/theme";
 import { useMarketplace } from "../../context/MarketplaceContext";
 import { useLogoutMutation } from "../../hooks/useAuth";
 import { useDynamicIsland } from "../../motion/DynamicIslandContext";
@@ -54,6 +49,7 @@ export default function AccountScreen() {
     setRole,
     userName,
     userEmail,
+    userAvatar,
   } = useMarketplace();
   const logoutMutation = useLogoutMutation();
 
@@ -61,11 +57,7 @@ export default function AccountScreen() {
   const displayEmail = liveAuthUser?.email || userEmail;
   const craftLabel = artisanProfile?.trade || "Master Plumber";
 
-  const [showAvatarPicker, setShowAvatarPicker] = useState(false);
   const [showNotifPrefs, setShowNotifPrefs] = useState(false);
-  const [selectedBadge, setSelectedBadge] = useState<AvatarBadgeOption>(
-    AVATAR_BADGE_OPTIONS[0]
-  );
 
   const handleToggleRole = () => {
     triggerSelectionHaptic();
@@ -185,27 +177,23 @@ export default function AccountScreen() {
         {/* Glossy Blue Hero Profile Card */}
         <GlossyCard
           variant="blue"
-          onPress={() => setShowAvatarPicker(true)}
+          onPress={() => router.push("/profile-details")}
           style={{ marginBottom: 18 }}
           contentStyle={styles.profileHeroBody}
         >
           <View style={styles.profileAvatarRing}>
             <LinearGradient
-              colors={[...selectedBadge.gradient]}
+              colors={[...gradients.glossyBlue]}
               style={StyleSheet.absoluteFill}
             />
-            {selectedBadge.image ? (
+            {userAvatar ? (
               <Image
-                source={selectedBadge.image}
+                source={{ uri: userAvatar }}
                 style={styles.profileAvatarImg}
                 resizeMode="cover"
               />
             ) : (
-              <Ionicons
-                name={selectedBadge.icon ?? "person"}
-                size={30}
-                color="#FFFFFF"
-              />
+              <Ionicons name="person" size={30} color="#FFFFFF" />
             )}
           </View>
 
@@ -232,7 +220,7 @@ export default function AccountScreen() {
           </View>
 
           <View style={styles.editBadgeBtn}>
-            <Ionicons name="sparkles" size={16} color="#FFFFFF" />
+            <Ionicons name="create-outline" size={16} color="#FFFFFF" />
           </View>
         </GlossyCard>
 
@@ -352,21 +340,6 @@ export default function AccountScreen() {
           />
         </GlossyCard>
       </ScrollView>
-
-      <AvatarBadgePickerModal
-        visible={showAvatarPicker}
-        selectedId={selectedBadge.id}
-        onClose={() => setShowAvatarPicker(false)}
-        onConfirm={(opt) => {
-          setSelectedBadge(opt);
-          showIsland({
-            title: "Badge Updated",
-            subtitle: `${opt.label} saved to profile`,
-            avatar: opt.image,
-            tone: "success",
-          });
-        }}
-      />
 
       <NotificationPreferencesModal
         visible={showNotifPrefs}

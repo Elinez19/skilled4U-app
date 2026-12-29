@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as ImagePicker from "expo-image-picker";
 import { useFocusEffect, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
 import {
@@ -16,8 +17,8 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Toast from "react-native-toast-message";
+import { authApi } from "../api/auth.api";
 import { GlossyBackdrop, GlossyButton } from "../components/motion";
-import { images } from "../constants/images";
 import { colors, shadows } from "../constants/theme";
 import { useMarketplace } from "../context/MarketplaceContext";
 import { useArtisanMe, useUpdateArtisanMeMutation } from "../hooks/useArtisans";
@@ -45,6 +46,8 @@ export default function ProfileDetailsScreen() {
     authUser,
     artisanProfile: contextArtisan,
     role: activeRole,
+    userAvatar,
+    setUserAvatar,
   } = useMarketplace();
   const updateMeMutation = useUpdateMeMutation();
   const updateArtisanMeMutation = useUpdateArtisanMeMutation();
@@ -54,6 +57,9 @@ export default function ProfileDetailsScreen() {
   const artisanMeQuery = useArtisanMe(isAuthenticated && isArtisanAccount);
   const artisan = artisanMeQuery.data ?? contextArtisan;
 
+  const [avatar, setAvatar] = useState<string | null>(userAvatar);
+  const [avatarDataUri, setAvatarDataUri] = useState<string | null>(null);
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [fullName, setFullName] = useState(authUser?.name || "Elijah A.");
   const [email, setEmail] = useState(authUser?.email || "elijah@example.com");
   const [phoneNumber, setPhoneNumber] = useState(
@@ -85,6 +91,9 @@ export default function ProfileDetailsScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      if (userAvatar && !avatarDataUri) {
+        setAvatar(userAvatar);
+      }
       if (authUser) {
         setFullName(authUser.name);
         setEmail(authUser.email);
@@ -107,6 +116,13 @@ export default function ProfileDetailsScreen() {
             if (parsed.email) setEmail(parsed.email);
             if (parsed.phoneNumber) setPhoneNumber(parsed.phoneNumber);
             if (parsed.address) setAddress(parsed.address);
+            if (
+              !avatarDataUri &&
+              typeof parsed.avatar === "string" &&
+              parsed.avatar.trim()
+            ) {
+              setAvatar(parsed.avatar);
+            }
             if (parsed.role === "artisan" || parsed.role === "customer") {
               setRole(parsed.role);
             }
@@ -116,7 +132,7 @@ export default function ProfileDetailsScreen() {
         }
       };
       loadDraft();
-    }, [authUser])
+    }, [authUser, avatarDataUri, userAvatar])
   );
 
   useEffect(() => {
@@ -139,8 +155,31 @@ export default function ProfileDetailsScreen() {
     }
   };
 
+  const pickProfilePhoto = async () => {
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images"],
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.6,
+      base64: true,
+    });
+
+    if (!result.canceled && result.assets?.[0]) {
+      const asset = result.assets[0];
+      setAvatar(asset.uri);
+      if (asset.base64) {
+        const mime = asset.mimeType || "image/jpeg";
+        setAvatarDataUri(`data:${mime};base64,${asset.base64}`);
+      } else {
+        setAvatarDataUri(null);
+      }
+    }
+  };
+
   const isSaving =
-    updateMeMutation.isPending || updateArtisanMeMutation.isPending;
+    isUploadingAvatar ||
+    updateMeMutation.isPending ||
+    updateArtisanMeMutation.isPending;
 
   const handleSaveChanges = async () => {
     const cleanName = fullName.trim();
@@ -188,12 +227,31 @@ export default function ProfileDetailsScreen() {
     }
 
     try {
+      let persistedAvatar: string | null = avatar;
+
       if (isAuthenticated) {
+        let uploadedImageUrl: string | undefined;
+        if (avatarDataUri) {
+          setIsUploadingAvatar(true);
+          try {
+            const uploaded = await authApi.uploadKycDocument({
+              documentType: "avatar",
+              dataUri: avatarDataUri,
+              captureSource: "gallery",
+            });
+            uploadedImageUrl = uploaded.url;
+            persistedAvatar = uploaded.url;
+          } finally {
+            setIsUploadingAvatar(false);
+          }
+        }
+
         await updateMeMutation.mutateAsync({
           name: cleanName || undefined,
           phone: formattedPhone,
           address: cleanAddress || undefined,
           city: cityPart,
+          ...(uploadedImageUrl ? { image: uploadedImageUrl } : {}),
         });
 
         if (role === "artisan") {
@@ -205,6 +263,7 @@ export default function ProfileDetailsScreen() {
             about: about.trim() || undefined,
             city: cityPart,
             address: cleanAddress || undefined,
+            ...(uploadedImageUrl ? { profileImage: uploadedImageUrl } : {}),
             ...(bankName.trim() ? { bankName: bankName.trim() } : {}),
             ...(cleanNuban.length === 10
               ? { bankAccountNumber: cleanNuban }
@@ -214,6 +273,10 @@ export default function ProfileDetailsScreen() {
               : {}),
           });
         }
+      }
+
+      if (persistedAvatar) {
+        setUserAvatar(persistedAvatar);
       }
 
       const raw = await AsyncStorage.getItem("skilled4u_user_draft");
@@ -226,6 +289,7 @@ export default function ProfileDetailsScreen() {
           email: email.trim() || "elijah@example.com",
           phoneNumber: phoneNumber.trim(),
           address: cleanAddress,
+          ...(persistedAvatar ? { avatar: persistedAvatar } : {}),
         })
       );
 
@@ -292,31 +356,22 @@ export default function ProfileDetailsScreen() {
         >
           {/* Avatar Section */}
           <View className="items-center my-4">
-            <View className="relative">
-              <View className="w-24 h-24 rounded-full overflow-hidden bg-primary-50 border-2 border-primary">
-                <Image
-                  source={
-                    role === "artisan"
-                      ? images.artisanEmeka
-                      : images.artisanTunde
-                  }
-                  className="w-full h-full"
-                  resizeMode="cover"
-                />
+            <TouchableOpacity onPress={pickProfilePhoto} className="relative">
+              <View className="w-24 h-24 rounded-full overflow-hidden bg-[#E6F7FF] border-2 border-[#00A8E8] items-center justify-center">
+                {avatar ? (
+                  <Image
+                    source={{ uri: avatar }}
+                    className="w-full h-full"
+                    resizeMode="cover"
+                  />
+                ) : (
+                  <Ionicons name="person-outline" size={38} color="#00A8E8" />
+                )}
               </View>
-              <TouchableOpacity
-                onPress={() =>
-                  showIsland({
-                    title: "Profile Photo",
-                    subtitle: "Photo verified",
-                    tone: "info",
-                  })
-                }
-                className="absolute bottom-0 right-0 w-8 h-8 rounded-full bg-[#1664F6] border-2 border-white items-center justify-center"
-              >
+              <View className="absolute bottom-0 right-0 w-8 h-8 rounded-full bg-[#1664F6] border-2 border-white items-center justify-center">
                 <Ionicons name="camera" size={14} color="#FFFFFF" />
-              </TouchableOpacity>
-            </View>
+              </View>
+            </TouchableOpacity>
           </View>
 
           {/* Artisan KYC Status Shortcut */}

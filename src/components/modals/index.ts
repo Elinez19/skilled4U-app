@@ -1,7 +1,6 @@
 // Common
 export * from "./common/BaseBottomSheet";
 export * from "./common/AddressSelectionModal";
-export * from "./common/AvatarBadgePickerModal";
 export * from "./common/QuickRequestStepperModal";
 export * from "./common/SmartFilterModal";
 export * from "./common/InstantDispatchModal";

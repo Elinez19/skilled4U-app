@@ -16,9 +16,11 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import Toast from "react-native-toast-message";
 
+import { authApi } from "@/api/auth.api";
 import {
   useArtisanOnboardingMutation,
   useCustomerOnboardingMutation,
+  useUpdateMeMutation,
 } from "@/hooks/useAuth";
 import { useMarketplace } from "@/context/MarketplaceContext";
 import { InputField } from "../../components/InputField";
@@ -56,11 +58,17 @@ export default function ProfileSetupScreen() {
     phoneCode?: string;
     phoneNumber?: string;
   }>();
-  const { isAuthenticated, authUser } = useMarketplace();
+  const { isAuthenticated, authUser, userAvatar, setUserAvatar } =
+    useMarketplace();
   const customerOnboardingMutation = useCustomerOnboardingMutation();
   const artisanOnboardingMutation = useArtisanOnboardingMutation();
+  const updateMeMutation = useUpdateMeMutation();
+  const [isSavingCustomer, setIsSavingCustomer] = useState(false);
   const isLoading =
-    customerOnboardingMutation.isPending || artisanOnboardingMutation.isPending;
+    isSavingCustomer ||
+    customerOnboardingMutation.isPending ||
+    artisanOnboardingMutation.isPending ||
+    updateMeMutation.isPending;
 
   const [mode, setMode] = useState<"artisan" | "customer">(
     params.role === "artisan" ? "artisan" : "customer"
@@ -77,7 +85,8 @@ export default function ProfileSetupScreen() {
   );
 
   // Pre-populated account credentials from Sign Up (no duplicate inputs!)
-  const [avatar, setAvatar] = useState<string | null>(null);
+  const [avatar, setAvatar] = useState<string | null>(userAvatar);
+  const [avatarDataUri, setAvatarDataUri] = useState<string | null>(null);
   const [fullName, setFullName] = useState(params.fullName || "");
   const [email, setEmail] = useState(params.email || "");
   const [phoneCode, setPhoneCode] = useState(params.phoneCode || "+234");
@@ -123,6 +132,9 @@ export default function ProfileSetupScreen() {
       if (!address && (authUser.address || authUser.city)) {
         setAddress(authUser.address || authUser.city || "");
       }
+      if (!avatar && userAvatar) {
+        setAvatar(userAvatar);
+      }
       setMode(authUser.role === "artisan" ? "artisan" : "customer");
     }
 
@@ -135,13 +147,16 @@ export default function ProfileSetupScreen() {
           if (!email && parsed.email) setEmail(parsed.email);
           if (parsed.phoneCode) setPhoneCode(parsed.phoneCode);
           if (!phoneNumber && parsed.phoneNumber) setPhoneNumber(parsed.phoneNumber);
+          if (!avatar && typeof parsed.avatar === "string" && parsed.avatar.trim()) {
+            setAvatar(parsed.avatar);
+          }
         }
       } catch {
         // ignore storage errors
       }
     };
     loadDraftUser();
-  }, [authUser]);
+  }, [authUser, userAvatar]);
 
   const toggleSkill = (skillId: string) => {
     setSelectedSkills((prev) =>
@@ -156,11 +171,19 @@ export default function ProfileSetupScreen() {
       mediaTypes: ["images"],
       allowsEditing: true,
       aspect: [1, 1],
-      quality: 1,
+      quality: 0.6,
+      base64: true,
     });
 
-    if (!result.canceled) {
-      setAvatar(result.assets[0].uri);
+    if (!result.canceled && result.assets?.[0]) {
+      const asset = result.assets[0];
+      setAvatar(asset.uri);
+      if (asset.base64) {
+        const mime = asset.mimeType || "image/jpeg";
+        setAvatarDataUri(`data:${mime};base64,${asset.base64}`);
+      } else {
+        setAvatarDataUri(null);
+      }
     }
   };
 
@@ -240,8 +263,23 @@ export default function ProfileSetupScreen() {
       await saveLocationLocally(finalAddress);
 
       try {
+        let uploadedAvatarUrl: string | undefined;
+        if (isAuthenticated && avatarDataUri) {
+          try {
+            const uploaded = await authApi.uploadKycDocument({
+              documentType: "avatar",
+              dataUri: avatarDataUri,
+              captureSource: "gallery",
+            });
+            uploadedAvatarUrl = uploaded.url;
+          } catch {
+            // Fallback: artisan onboarding endpoint also externalizes inline data URIs
+            uploadedAvatarUrl = avatarDataUri;
+          }
+        }
+
         if (isAuthenticated) {
-          await artisanOnboardingMutation.mutateAsync({
+          const session = await artisanOnboardingMutation.mutateAsync({
             step: "trade_profile",
             name: fullName.trim() || authUser?.name || undefined,
             phone: formattedPhone,
@@ -254,9 +292,26 @@ export default function ProfileSetupScreen() {
             latitude: coords.lat,
             longitude: coords.lon,
             skills: selectedSkills,
+            ...(uploadedAvatarUrl ? { profileImage: uploadedAvatarUrl } : {}),
             about: `Skilled ${tradeTitle} specialist (${experienceLevel || "3 - 5 years"} experience) serving ${cityPart}.`,
           });
+          const resolvedSavedAvatar =
+            session?.user?.image ||
+            session?.artisanProfile?.profileImage ||
+            (uploadedAvatarUrl && !uploadedAvatarUrl.startsWith("data:")
+              ? uploadedAvatarUrl
+              : avatar);
+          if (resolvedSavedAvatar) {
+            setUserAvatar(resolvedSavedAvatar);
+          }
+        } else if (avatar) {
+          setUserAvatar(avatar);
         }
+
+        const storedAvatar =
+          (uploadedAvatarUrl && !uploadedAvatarUrl.startsWith("data:")
+            ? uploadedAvatarUrl
+            : null) || avatar;
 
         await AsyncStorage.setItem(
           "skilled4u_user_draft",
@@ -271,6 +326,7 @@ export default function ProfileSetupScreen() {
             experienceLevel: experienceLevel || "3 - 5 years",
             hourlyRate: rateNum,
             portfolioPhotos,
+            avatar: storedAvatar,
             role: "artisan",
           })
         );
@@ -327,9 +383,12 @@ export default function ProfileSetupScreen() {
       finalAddress.split(",").slice(-1)[0]?.trim() || "Abuja (Wuse II)";
     const formattedPhone = `${phoneCode}${cleanPhoneDigits}`;
 
+    setIsSavingCustomer(true);
     await saveLocationLocally(finalAddress);
 
     try {
+      let persistedAvatar: string | null = avatar;
+
       if (isAuthenticated) {
         await customerOnboardingMutation.mutateAsync({
           name: fullName.trim() || authUser?.name || undefined,
@@ -337,6 +396,24 @@ export default function ProfileSetupScreen() {
           city: cityPart,
           address: finalAddress,
         });
+
+        if (avatarDataUri) {
+          try {
+            const uploaded = await authApi.uploadKycDocument({
+              documentType: "avatar",
+              dataUri: avatarDataUri,
+              captureSource: "gallery",
+            });
+            await updateMeMutation.mutateAsync({ image: uploaded.url });
+            persistedAvatar = uploaded.url;
+          } catch {
+            // Keep local profile photo URI so user still sees it immediately
+          }
+        }
+      }
+
+      if (persistedAvatar) {
+        setUserAvatar(persistedAvatar);
       }
 
       await AsyncStorage.setItem(
@@ -348,7 +425,7 @@ export default function ProfileSetupScreen() {
           phoneNumber,
           address: finalAddress,
           hearAboutUs: hearAbout,
-          avatar,
+          avatar: persistedAvatar,
           role: "customer",
         })
       );
@@ -367,6 +444,8 @@ export default function ProfileSetupScreen() {
         text2:
           err instanceof Error ? err.message : "Could not save your profile.",
       });
+    } finally {
+      setIsSavingCustomer(false);
     }
   };
 
@@ -469,30 +548,45 @@ export default function ProfileSetupScreen() {
                 keyboardShouldPersistTaps="handled"
                 showsVerticalScrollIndicator={false}
               >
-                {fullName ? (
-                  <View className="flex-row items-center bg-white border border-[#D6ECFA] rounded-2xl px-3.5 py-2.5 mt-1 mb-3">
-                    <View className="w-8 h-8 rounded-full bg-[#E6F7FF] items-center justify-center mr-2.5">
-                      <Ionicons name="person" size={15} color="#00A8E8" />
+                <View className="flex-row items-center bg-white border border-[#D6ECFA] rounded-3xl p-3.5 mt-1 mb-4">
+                  <TouchableOpacity onPress={pickAvatarImage} className="relative mr-3.5">
+                    <View className="w-16 h-16 rounded-full bg-[#E6F7FF] items-center justify-center border-2 border-[#00A8E8] overflow-hidden">
+                      {avatar ? (
+                        <Image
+                          source={{ uri: avatar }}
+                          className="w-full h-full"
+                          resizeMode="cover"
+                        />
+                      ) : (
+                        <Ionicons name="person-outline" size={28} color="#00A8E8" />
+                      )}
                     </View>
-                    <View className="flex-1">
+                    <View className="absolute bottom-0 right-0 w-6 h-6 bg-[#003B73] rounded-full items-center justify-center border-2 border-white">
+                      <Ionicons name="camera" size={11} color="#FFFFFF" />
+                    </View>
+                  </TouchableOpacity>
+                  <View className="flex-1">
+                    <View className="flex-row items-center">
                       <Text
-                        className="text-[13px] text-[#003B73]"
+                        className="text-[14px] text-[#003B73] mr-1.5"
                         style={{ fontFamily: "Poppins-SemiBold" }}
                         numberOfLines={1}
                       >
-                        Welcome, {fullName}
+                        {fullName ? `Welcome, ${fullName}` : "Add Your Profile Photo"}
                       </Text>
-                      <Text
-                        className="text-[11px] text-[#5B7C99]"
-                        style={{ fontFamily: "Poppins-Regular" }}
-                        numberOfLines={1}
-                      >
-                        {email || `${phoneCode} ${phoneNumber}`}
-                      </Text>
+                      <Ionicons name="checkmark-circle" size={16} color="#1664F6" />
                     </View>
-                    <Ionicons name="checkmark-circle" size={18} color="#1664F6" />
+                    <Text
+                      className="text-[11.5px] text-[#5B7C99] mt-0.5"
+                      style={{ fontFamily: "Poppins-Regular" }}
+                      numberOfLines={1}
+                    >
+                      {avatar
+                        ? email || `${phoneCode} ${phoneNumber}` || "Profile photo added"
+                        : "Tap the photo to upload your profile picture"}
+                    </Text>
                   </View>
-                ) : null}
+                </View>
 
                 <Text
                   className="text-[26px] text-[#003B73] mt-1 mb-1.5"

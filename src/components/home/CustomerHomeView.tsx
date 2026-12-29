@@ -23,9 +23,6 @@ import { triggerLightHaptic, triggerSelectionHaptic } from "../../motion/haptics
 import { playMotionSound } from "../../motion/sounds";
 import { InteractiveMapCanvas } from "../location/InteractiveMapCanvas";
 import {
-  AVATAR_BADGE_OPTIONS,
-  AvatarBadgeOption,
-  AvatarBadgePickerModal,
   DEFAULT_SMART_FILTERS,
   EmergencyUrgentModal,
   NotificationDetailModal,
@@ -99,6 +96,7 @@ export function CustomerHomeView({
     activeBooking,
     customerBalance,
     notifications,
+    userAvatar,
     clearAllNotifications,
     dismissNotification,
     markNotificationRead,
@@ -122,13 +120,9 @@ export function CustomerHomeView({
     null
   );
   const [showNotifPrefs, setShowNotifPrefs] = useState(false);
-  const [showAvatarPicker, setShowAvatarPicker] = useState(false);
   const [showFilterModal, setShowFilterModal] = useState(false);
   const [showPromoModal, setShowPromoModal] = useState(false);
   const [showUrgentModal, setShowUrgentModal] = useState(false);
-  const [selectedBadge, setSelectedBadge] = useState<AvatarBadgeOption>(
-    AVATAR_BADGE_OPTIONS[1]
-  );
   const [celebrateTick, setCelebrateTick] = useState(0);
 
   const drawerItems: TopDrawerNotificationItem[] = useMemo(
@@ -202,26 +196,22 @@ export function CustomerHomeView({
           onPress={() => {
             triggerLightHaptic();
             playMotionSound("tap");
-            setShowAvatarPicker(true);
+            router.push("/(tabs)/account");
           }}
           style={styles.avatarRing}
         >
           <LinearGradient
-            colors={[...selectedBadge.gradient]}
+            colors={[...gradients.glossyBlue]}
             style={StyleSheet.absoluteFill}
           />
-          {selectedBadge.image ? (
+          {userAvatar ? (
             <Image
-              source={selectedBadge.image}
+              source={{ uri: userAvatar }}
               style={styles.avatarImg}
               resizeMode="cover"
             />
           ) : (
-            <Ionicons
-              name={selectedBadge.icon ?? "person"}
-              size={20}
-              color="#FFFFFF"
-            />
+            <Ionicons name="person" size={20} color="#FFFFFF" />
           )}
         </Pressable>
 
@@ -1004,21 +994,6 @@ export function CustomerHomeView({
       <NotificationPreferencesModal
         visible={showNotifPrefs}
         onClose={() => setShowNotifPrefs(false)}
-      />
-
-      <AvatarBadgePickerModal
-        visible={showAvatarPicker}
-        selectedId={selectedBadge.id}
-        onClose={() => setShowAvatarPicker(false)}
-        onConfirm={(opt) => {
-          setSelectedBadge(opt);
-          showIsland({
-            title: "Badge Updated",
-            subtitle: `${opt.label} saved`,
-            avatar: opt.image,
-            tone: "success",
-          });
-        }}
       />
 
       <SmartFilterModal
