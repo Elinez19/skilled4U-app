@@ -40,8 +40,10 @@ import { useMarketplace } from "../../context/MarketplaceContext";
 import { Artisan, ARTISANS } from "../../data/artisans";
 import {
   useDispatchWaveStatus,
+  useMatchArtisansMutation,
   useStartDispatchWaveMutation,
 } from "../../hooks/useBookings";
+import { ApiError } from "../../lib/apiClient";
 import { formatLocalYmd } from "../../lib/mappers";
 import { useDynamicIsland } from "../../motion/DynamicIslandContext";
 import { triggerLightHaptic, triggerSelectionHaptic } from "../../motion/haptics";
@@ -99,6 +101,7 @@ export default function InstantDispatchScreen() {
     payBookingEscrow,
   } = useMarketplace();
   const { startBooking, setConfirmedBooking } = useBookingFlow();
+  const matchMutation = useMatchArtisansMutation();
   const startWaveMutation = useStartDispatchWaveMutation();
 
   useEffect(() => {
@@ -253,6 +256,74 @@ export default function InstantDispatchScreen() {
         });
         return;
       } catch (err) {
+        // Graceful fallback if deployed backend hasn't rolled out Phase 2 `/bookings/dispatch` yet (404)
+        if (err instanceof ApiError && err.status === 404) {
+          try {
+            const candidates = await matchMutation.mutateAsync({
+              trade: activeService.label,
+              mode: tier === "express" ? "express" : "scheduled",
+              latitude: mapCoords.lat,
+              longitude: mapCoords.lon,
+              limit: 5,
+            });
+
+            if (!candidates || candidates.length === 0) {
+              setStage("configure");
+              const msg =
+                tier === "express"
+                  ? `All verified ${activeService.label.toLowerCase()} pros are currently busy or offline. Try Standard mode or schedule a later slot.`
+                  : `No available ${activeService.label.toLowerCase()} pros found right now.`;
+              setDispatchError(msg);
+              showIsland({
+                title: "No Free Pros Right Now",
+                subtitle: msg,
+                tone: "warning",
+              });
+              return;
+            }
+
+            const top = candidates[0];
+            const uiMatch =
+              artisans.find((a) => a.id === top.id) ?? {
+                ...activeService.artisan,
+                id: top.id,
+                name: top.name,
+                trade: top.trade,
+                rating: top.rating,
+                reviews: top.reviewsCount,
+                distance: top.distance,
+                categoryId: top.categoryId || "",
+                hourlyRate: top.hourlyRate,
+                isOnline: top.isOnline,
+                availabilityStatus: "available_now" as const,
+              };
+            setLiveMatchedArtisan(uiMatch);
+            setLiveEtaText(`${top.etaMinutes} mins`);
+            setStage("matched");
+            playMotionSound("pop");
+            showIsland({
+              title: `${uiMatch.name} Matched!`,
+              subtitle: `${top.etaMinutes} mins ETA • ${top.distance} away`,
+              avatar: uiMatch.avatarSource,
+              tone: "success",
+            });
+            return;
+          } catch (fallbackErr) {
+            setStage("configure");
+            const fallbackMsg =
+              fallbackErr instanceof Error
+                ? fallbackErr.message
+                : "Could not match available artisans. Please try again.";
+            setDispatchError(fallbackMsg);
+            showIsland({
+              title: "Match Failed",
+              subtitle: fallbackMsg,
+              tone: "warning",
+            });
+            return;
+          }
+        }
+
         setStage("configure");
         const msg =
           err instanceof Error

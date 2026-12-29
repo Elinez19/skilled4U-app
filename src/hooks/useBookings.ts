@@ -8,6 +8,7 @@ import {
   type UpdateBookingStatusPayload,
 } from "@/api/bookings.api";
 import { queryKeys } from "@/api/queryKeys";
+import { ApiError } from "@/lib/apiClient";
 import type { ApiBooking } from "@/types/api";
 
 export function useBookings(enabled = true) {
@@ -119,10 +120,21 @@ export function useStartDispatchWaveMutation() {
 export function useArtisanOffers(enabled = true) {
   return useQuery({
     queryKey: queryKeys.bookings.offers(),
-    queryFn: bookingsApi.getArtisanOffers,
+    queryFn: async () => {
+      try {
+        return await bookingsApi.getArtisanOffers();
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          return [];
+        }
+        throw err;
+      }
+    },
     enabled,
-    refetchInterval: enabled ? 8_000 : false,
-    staleTime: 4_000,
+    retry: (count, err) =>
+      !(err instanceof ApiError && err.status === 404) && count < 2,
+    refetchInterval: enabled ? 10_000 : false,
+    staleTime: 5_000,
   });
 }
 
@@ -174,8 +186,19 @@ export function useBookingAdjustments(
 ) {
   return useQuery({
     queryKey: queryKeys.bookings.adjustments(bookingId || ""),
-    queryFn: () => bookingsApi.getAdjustments(bookingId!),
+    queryFn: async () => {
+      try {
+        return await bookingsApi.getAdjustments(bookingId!);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          return [];
+        }
+        throw err;
+      }
+    },
     enabled: Boolean(enabled && bookingId && bookingId.startsWith("bk_")),
+    retry: (count, err) =>
+      !(err instanceof ApiError && err.status === 404) && count < 2,
     staleTime: 10_000,
   });
 }

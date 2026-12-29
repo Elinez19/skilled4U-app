@@ -6,6 +6,7 @@ import {
   type SubmitJobQuotePayload,
 } from "@/api/jobPostings.api";
 import { queryKeys } from "@/api/queryKeys";
+import { ApiError } from "@/lib/apiClient";
 
 export function useJobPostings(
   params?: { mine?: boolean; trade?: string; lat?: number; lon?: number },
@@ -16,8 +17,19 @@ export function useJobPostings(
       mine: params?.mine,
       trade: params?.trade,
     }),
-    queryFn: () => jobPostingsApi.list(params),
+    queryFn: async () => {
+      try {
+        return await jobPostingsApi.list(params);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          return [];
+        }
+        throw err;
+      }
+    },
     enabled,
+    retry: (count, err) =>
+      !(err instanceof ApiError && err.status === 404) && count < 2,
     staleTime: 20_000,
   });
 }
