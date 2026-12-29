@@ -67,12 +67,21 @@ function getWeekDaysAround(dateString: string) {
   }
 }
 
+function getTodayIsoDate(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 export function BookingCalendar({
   selectedDate,
   onSelectDate,
-  minDate = "2025-05-01",
+  minDate,
   initialMode = "month",
 }: BookingCalendarProps) {
+  const resolvedMinDate = useMemo(() => minDate || getTodayIsoDate(), [minDate]);
   const [viewMode, setViewMode] = useState<"month" | "strip">(initialMode);
 
   // Marked dates config for react-native-calendars
@@ -146,7 +155,7 @@ export function BookingCalendar({
         <View className="p-1">
           <Calendar
             current={selectedDate}
-            minDate={minDate}
+            minDate={resolvedMinDate}
             onDayPress={handleDayPress}
             markedDates={markedDates}
             enableSwipeMonths
@@ -185,15 +194,19 @@ export function BookingCalendar({
           <View className="flex-row justify-between">
             {weekDays.map((item) => {
               const isSelected = selectedDate === item.iso;
+              const isPast = item.iso < resolvedMinDate;
               return (
                 <TouchableOpacity
                   key={item.iso}
-                  activeOpacity={0.8}
+                  activeOpacity={isPast ? 1 : 0.8}
+                  disabled={isPast}
                   onPress={() => onSelectDate(item.iso, item.fullDate)}
                   className={`w-[15%] py-2.5 rounded-2xl items-center justify-center border ${
                     isSelected
                       ? "bg-primary border-primary"
-                      : "bg-white border-[#D6ECFA]"
+                      : isPast
+                        ? "bg-slate-100 border-slate-200 opacity-50"
+                        : "bg-white border-[#D6ECFA]"
                   }`}
                 >
                   <Text

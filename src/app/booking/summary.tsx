@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   Image,
   KeyboardAvoidingView,
@@ -50,6 +50,7 @@ export default function BookingSummaryScreen() {
   const [customPromo, setCustomPromo] = useState("");
   const [slideStatus, setSlideStatus] = useState<SlideConfirmStatus>("idle");
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const isSubmittingRef = useRef(false);
 
   const handleApplyCustomPromo = () => {
     const code = customPromo.trim().toUpperCase();
@@ -73,13 +74,23 @@ export default function BookingSummaryScreen() {
   };
 
   const handleConfirmBooking = async () => {
-    if (slideStatus === "loading") return;
+    // Synchronous ref lock prevents same-frame double-taps across SlideToConfirm + fallback button
+    if (isSubmittingRef.current || slideStatus === "loading") return;
     if (!draft.escrowAgreed) {
       setSubmitError("Please confirm the Payment Protection checkbox first.");
       setSlideStatus("idle");
       return;
     }
 
+    if (isAuthenticated && draft.paymentMethod === "wallet") {
+      setSubmitError(
+        "Direct wallet debit is coming soon. Please select Debit / Credit Card or Bank Transfer for protected escrow checkout."
+      );
+      setSlideStatus("idle");
+      return;
+    }
+
+    isSubmittingRef.current = true;
     setSlideStatus("loading");
     setSubmitError(null);
 
@@ -107,8 +118,14 @@ export default function BookingSummaryScreen() {
           draft.mode === "express"
             ? `Today • ${draft.timeSlot}`
             : `${draft.dateLabel} • ${draft.timeSlot}`,
+        bookingMode: draft.mode,
         scheduledDate: draft.dateISO,
         scheduledTime: draft.timeSlot,
+        bringMaterials: draft.bringMaterials,
+        promoCode: draft.promoCode,
+        idempotencyKey: draft.idempotencyKey,
+        expectedTotal: pricing.totalAmount,
+        clientPhone: draft.contactPhone,
         priceNumeric: pricing.totalAmount,
         address: draft.address,
         notes: compiledNotes,
@@ -134,6 +151,7 @@ export default function BookingSummaryScreen() {
         router.replace("/booking/confirmation" as any);
       }, 360);
     } catch (err) {
+      isSubmittingRef.current = false;
       setSlideStatus("idle");
       setSubmitError(
         err instanceof Error
@@ -361,10 +379,8 @@ export default function BookingSummaryScreen() {
                 </Text>
               </View>
               <View style={styles.priceRow}>
-                <Text style={styles.priceLabel}>Payment Protection Fee</Text>
-                <Text style={styles.priceVal}>
-                  ₦{pricing.platformFee.toLocaleString()}
-                </Text>
+                <Text style={styles.priceLabel}>Escrow Protection</Text>
+                <Text style={styles.priceVal}>Included</Text>
               </View>
               {pricing.expressFee > 0 ? (
                 <View style={styles.priceRow}>

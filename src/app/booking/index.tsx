@@ -30,6 +30,7 @@ import { colors, shadows } from "../../constants/theme";
 import { BookingMode, useBookingFlow } from "../../context/BookingFlowContext";
 import { useMarketplace } from "../../context/MarketplaceContext";
 import { ARTISANS } from "../../data/artisans";
+import { useArtisanAvailability } from "../../hooks/useBookings";
 import { triggerSelectionHaptic } from "../../motion/haptics";
 import { playMotionSound } from "../../motion/sounds";
 
@@ -88,11 +89,52 @@ export default function BookingDetailsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ artisanId?: string }>();
-  const { artisans, categories, savedAddress } = useMarketplace();
+  const { isAuthenticated, artisans, categories, savedAddress } = useMarketplace();
   const { draft, pricing, startBooking, updateDraft } = useBookingFlow();
 
   const [addressChoice, setAddressChoice] = useState("primary");
   const [showAddressPicker, setShowAddressPicker] = useState(false);
+
+  const availabilityQuery = useArtisanAvailability(
+    draft.artisan.id,
+    draft.dateISO,
+    isAuthenticated
+  );
+  const liveAvail = availabilityQuery.data;
+  const canExpressNow = liveAvail
+    ? liveAvail.canBookExpressNow
+    : draft.artisan.isOnline && draft.artisan.availabilityStatus !== "busy_on_job";
+
+  const slotAvailabilityMap = useMemo(() => {
+    const map = new Map<string, { available: boolean; reason?: "past" | "booked" }>();
+    if (liveAvail?.slots) {
+      for (const s of liveAvail.slots) {
+        map.set(s.time, { available: s.available, reason: s.reason });
+      }
+    }
+    return map;
+  }, [liveAvail?.slots]);
+
+  // Auto-switch to scheduled mode if Express is unavailable for this artisan
+  useEffect(() => {
+    if (liveAvail && !liveAvail.canBookExpressNow && draft.mode === "express") {
+      const firstOpen = liveAvail.slots.find((s) => s.available)?.time ?? "10:00 AM";
+      updateDraft({ mode: "scheduled", timeSlot: firstOpen });
+    }
+  }, [draft.mode, liveAvail, updateDraft]);
+
+  // Auto-pick first available slot if currently selected slot is booked/past
+  useEffect(() => {
+    if (draft.mode === "scheduled" && liveAvail?.slots) {
+      const current = slotAvailabilityMap.get(draft.timeSlot);
+      if (current && !current.available) {
+        const firstOpen = liveAvail.slots.find((s) => s.available);
+        if (firstOpen) {
+          updateDraft({ timeSlot: firstOpen.time });
+        }
+      }
+    }
+  }, [draft.mode, draft.timeSlot, liveAvail?.slots, slotAvailabilityMap, updateDraft]);
 
   // Sync if opened directly via deep link with ?artisanId=...
   useEffect(() => {
@@ -135,9 +177,14 @@ export default function BookingDetailsScreen() {
   };
 
   const handleModeChange = (mode: BookingMode) => {
+    if (mode === "express" && !canExpressNow) {
+      return;
+    }
+    const firstOpen =
+      liveAvail?.slots.find((s) => s.available)?.time ?? "10:00 AM";
     updateDraft({
       mode,
-      timeSlot: mode === "express" ? "Express (Next 15 mins)" : "10:00 AM",
+      timeSlot: mode === "express" ? "Express (Next 15 mins)" : firstOpen,
     });
   };
 
@@ -226,7 +273,11 @@ export default function BookingDetailsScreen() {
                 {
                   id: "express",
                   label: "Express Now",
-                  subtitle: "~15 mins • +₦2k",
+                  subtitle: canExpressNow
+                    ? "~15 mins • +₦2k"
+                    : liveAvail?.availabilityStatus === "busy_on_job"
+                      ? "Busy right now"
+                      : "Offline now",
                   icon: "flash",
                 },
                 {
@@ -238,6 +289,30 @@ export default function BookingDetailsScreen() {
               ]}
               style={{ marginBottom: 16 }}
             />
+
+            {!canExpressNow ? (
+              <GlossyCard
+                variant="ice"
+                borderRadius={20}
+                style={{ marginBottom: 14 }}
+                contentStyle={styles.expressBanner}
+              >
+                <View style={styles.expressIconCircle}>
+                  <Ionicons name="time-outline" size={20} color="#FFFFFF" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.expressTitle}>
+                    {liveAvail?.availabilityStatus === "busy_on_job"
+                      ? `${draft.artisan.name.split(" ")[0]} is on an active job`
+                      : `${draft.artisan.name.split(" ")[0]} is currently offline`}
+                  </Text>
+                  <Text style={styles.expressSub}>
+                    Express Dispatch is paused for this pro right now. Pick an
+                    open scheduled slot below.
+                  </Text>
+                </View>
+              </GlossyCard>
+            ) : null}
 
             {draft.mode === "express" ? (
               <GlossyCard
@@ -280,13 +355,18 @@ export default function BookingDetailsScreen() {
                   options={ARRIVAL_WINDOWS}
                 />
 
-                <Text style={styles.subFieldLabel}>Or tap an exact time</Text>
+                <Text style={styles.subFieldLabel}>
+                  Or tap an exact time (booked & past slots disabled)
+                </Text>
                 <View style={styles.slotGrid}>
                   {QUICK_SLOTS.map((slot) => {
                     const active = draft.timeSlot === slot;
+                    const slotMeta = slotAvailabilityMap.get(slot);
+                    const disabled = slotMeta ? !slotMeta.available : false;
                     return (
                       <Pressable
                         key={slot}
+                        disabled={disabled}
                         onPress={() => {
                           triggerSelectionHaptic();
                           playMotionSound("tick");
@@ -294,16 +374,20 @@ export default function BookingDetailsScreen() {
                         }}
                         style={[
                           styles.slotPill,
-                          active && styles.slotPillActive,
+                          active && !disabled && styles.slotPillActive,
+                          disabled && { opacity: 0.42, backgroundColor: "#F1F5F9" },
                         ]}
                       >
                         <Text
                           style={[
                             styles.slotPillText,
-                            active && { color: "#FFFFFF" },
+                            active && !disabled && { color: "#FFFFFF" },
+                            disabled && { color: "#94A3B8" },
                           ]}
                         >
-                          {slot}
+                          {disabled && slotMeta?.reason === "booked"
+                            ? `${slot} • Taken`
+                            : slot}
                         </Text>
                       </Pressable>
                     );

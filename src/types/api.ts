@@ -122,6 +122,9 @@ export interface ApiArtisan {
   latitude: number;
   longitude: number;
   isOnline: boolean;
+  isBusy?: boolean;
+  availabilityStatus?: "available_now" | "busy_on_job" | "offline";
+  nextAvailableAt?: string | null;
   kycStatus: KycStatus;
   ninNumber: string | null;
   ninMasked?: string | null;
@@ -181,12 +184,34 @@ export interface ApiCategory {
 export type BookingStatus =
   | "pending"
   | "accepted"
+  | "en_route"
+  | "arrived"
   | "in_progress"
   | "completed"
   | "cancelled"
+  | "expired"
   | "disputed";
 
-export type PaymentStatus = "unpaid" | "escrowed" | "released" | "refunded";
+export type PaymentStatus =
+  | "unpaid"
+  | "escrowed"
+  | "released"
+  | "refunded"
+  | "refund_pending";
+
+export interface ApiBookingPricingBreakdown {
+  baseLabor: number;
+  diagnosticFee: number;
+  expressFee: number;
+  materialsAllowance: number;
+  promoCode: string | null;
+  promoDiscount: number;
+  subtotal: number;
+  totalAmount: number;
+  commissionPercent: number;
+  platformFee: number;
+  artisanPayout: number;
+}
 
 export interface ApiBooking {
   id: string;
@@ -201,16 +226,70 @@ export interface ApiBooking {
   serviceTitle: string;
   description: string;
   status: BookingStatus;
+  bookingMode?: "express" | "scheduled";
   scheduledDate: string;
   scheduledTime: string;
+  scheduledStartAt?: string;
+  scheduledEndAt?: string;
+  durationMinutes?: number;
+  bufferMinutes?: number;
+  holdExpiresAt?: string | null;
+  offerExpiresAt?: string | null;
+  version?: number;
   address: string;
   agreedAmount: number;
+  pricingBreakdown?: ApiBookingPricingBreakdown | null;
+  promoCode?: string | null;
   paymentStatus: PaymentStatus;
+  handshakePin?: string | null;
+  pinRequiredForCompletion?: boolean;
+  cancellationReason?: string | null;
   hasReview?: boolean;
   reviewId?: string | null;
   reviewRating?: number | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ApiAvailabilitySlot {
+  time: string;
+  startAt: string;
+  endAt: string;
+  available: boolean;
+  reason?: "past" | "booked";
+}
+
+export interface ApiArtisanAvailability {
+  artisanId: string;
+  date: string;
+  isOnline: boolean;
+  availabilityStatus: "available_now" | "busy_on_job" | "offline";
+  canBookExpressNow: boolean;
+  nextAvailableAt: string;
+  bookedWindows: Array<{ startAt: string; endAt: string; status: string }>;
+  slots: ApiAvailabilitySlot[];
+}
+
+export interface ApiMatchedArtisan {
+  id: string;
+  name: string;
+  trade: string;
+  categoryId: string | null;
+  serviceKey: string;
+  profileImage: string;
+  hourlyRate: string;
+  hourlyRateNumeric: number;
+  rating: number;
+  reviewsCount: number;
+  completedJobs: number;
+  isOnline: boolean;
+  availabilityStatus: "available_now";
+  distanceKm: number;
+  distance: string;
+  etaMinutes: number;
+  city: string;
+  latitude: number;
+  longitude: number;
 }
 
 export type PaymentRecordStatus =

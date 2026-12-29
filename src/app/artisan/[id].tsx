@@ -268,8 +268,29 @@ export default function ArtisanDetailScreen() {
 
           <View className="flex-row items-center justify-between mt-1.5 mb-5">
             <View className="flex-row items-center">
-              <Text style={styles.openStatus}>Available Now</Text>
-              <Text style={styles.hoursMuted}> • Until 7pm • Opens 8am</Text>
+              <Text
+                style={[
+                  styles.openStatus,
+                  artisan.availabilityStatus === "offline"
+                    ? { color: colors.brand.slate }
+                    : artisan.availabilityStatus === "busy_on_job"
+                      ? { color: "#D97706" }
+                      : null,
+                ]}
+              >
+                {artisan.availabilityStatus === "offline"
+                  ? "Currently Offline"
+                  : artisan.availabilityStatus === "busy_on_job"
+                    ? "Busy on a Job"
+                    : "Available Now"}
+              </Text>
+              <Text style={styles.hoursMuted}>
+                {artisan.availabilityStatus === "offline"
+                  ? " • Schedule ahead"
+                  : artisan.availabilityStatus === "busy_on_job"
+                    ? " • Book next open slot"
+                    : " • Until 7pm • Opens 8am"}
+              </Text>
             </View>
 
             <View className="flex-row items-center">

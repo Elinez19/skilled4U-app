@@ -13,6 +13,9 @@ export interface Artisan {
   profileImage: string;
   avatarSource: ImageSourcePropType;
   isOnline: boolean;
+  isBusy?: boolean;
+  availabilityStatus?: "available_now" | "busy_on_job" | "offline";
+  nextAvailableAt?: string | null;
   hourlyRate: string;
   about: string;
   skills: string[];

@@ -14,6 +14,8 @@ export const queryKeys = {
     list: (filters?: { kycStatus?: string }) =>
       ["artisans", "list", filters ?? {}] as const,
     me: () => ["artisans", "me"] as const,
+    availability: (artisanId: string, date: string) =>
+      ["artisans", "availability", artisanId, date] as const,
   },
   bookings: {
     all: ["bookings"] as const,

@@ -150,9 +150,9 @@ export default function JobDetailScreen() {
     }
   }, [isApprovalLocked, openPendingApprovalModal]);
 
-  const platformFee = Math.round(job.budgetNumeric * 0.05);
+  const platformFee = Math.round(job.budgetNumeric * 0.1);
   const artisanNetPayout = job.budgetNumeric - platformFee;
-  const customerTotal = job.budgetNumeric + 1500 + 500;
+  const customerTotal = job.budgetNumeric + 1500;
 
   const activeTimelineIdx =
     linkedBooking?.status === "Completed"
@@ -668,7 +668,7 @@ export default function JobDetailScreen() {
                   <Text style={styles.costVal}>{job.budget}</Text>
                 </View>
                 <View style={styles.costRow}>
-                  <Text style={styles.costMuted}>Platform Service Fee (5%)</Text>
+                  <Text style={styles.costMuted}>Platform Service Fee (10%)</Text>
                   <Text style={styles.costVal}>
                     -₦{platformFee.toLocaleString()}
                   </Text>
@@ -692,8 +692,8 @@ export default function JobDetailScreen() {
                   <Text style={styles.costVal}>₦1,500</Text>
                 </View>
                 <View style={styles.costRow}>
-                  <Text style={styles.costMuted}>Payment Protection Fee</Text>
-                  <Text style={styles.costVal}>₦500</Text>
+                  <Text style={styles.costMuted}>Escrow Protection</Text>
+                  <Text style={styles.costVal}>Included</Text>
                 </View>
                 <View style={styles.costDivider} />
                 <View style={styles.costRow}>

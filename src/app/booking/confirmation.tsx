@@ -95,7 +95,7 @@ export default function BookingConfirmationScreen() {
   const bookingRef =
     confirmedBooking?.bookingCode ||
     `S4U-${String(Date.now()).slice(-6)}`;
-  const securityPin = confirmedBooking?.securityPin || "4921";
+  const securityPin = confirmedBooking?.securityPin || "----";
   const etaMins = confirmedBooking?.etaMinutes || 15;
   const totalDisplay =
     confirmedBooking?.price || `₦${pricing.totalAmount.toLocaleString()}`;
@@ -284,7 +284,9 @@ export default function BookingConfirmationScreen() {
           leftIcon="navigate"
           rightIcon="arrow-forward"
           onPress={() =>
-            router.replace(`/booking-tracking/${draft.artisan.id}` as any)
+            router.replace(
+              `/booking-tracking/${encodeURIComponent(confirmedBooking?.id || draft.artisan.id)}` as any
+            )
           }
           style={{ marginBottom: 10 }}
         />

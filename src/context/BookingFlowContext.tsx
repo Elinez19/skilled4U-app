@@ -1,3 +1,4 @@
+import * as Crypto from "expo-crypto";
 import React, { createContext, useCallback, useContext, useMemo, useState } from "react";
 import { Artisan, ARTISANS } from "../data/artisans";
 import { LiveBooking, useMarketplace } from "./MarketplaceContext";
@@ -33,6 +34,7 @@ export interface BookingDraft {
   paymentMethod: BookingPaymentMethod;
   promoCode: string;
   escrowAgreed: boolean;
+  idempotencyKey: string;
 }
 
 export interface StartBookingOptions {
@@ -51,10 +53,21 @@ export const BOOKING_PROMO_DISCOUNTS: Record<string, number> = {
   SKILLED25: 3000,
 };
 
+function createIdempotencyKey(): string {
+  try {
+    return `bk_idem_${Crypto.randomUUID()}`;
+  } catch {
+    return `bk_idem_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
+  }
+}
+
 function getTodayDefaults() {
   const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
   return {
-    iso: now.toISOString().split("T")[0],
+    iso: `${y}-${m}-${d}`,
     label: now.toLocaleDateString("en-US", {
       weekday: "short",
       day: "numeric",
@@ -69,15 +82,19 @@ function buildInitialDraft(
   opts?: StartBookingOptions
 ): BookingDraft {
   const today = getTodayDefaults();
+  const canExpress =
+    artisan.isOnline && artisan.availabilityStatus !== "busy_on_job";
+  const initialMode: BookingMode =
+    opts?.mode ?? (canExpress ? "express" : "scheduled");
   return {
     artisan,
     serviceTitle: opts?.serviceTitle || `${artisan.trade} Service`,
     selectedSubServices: opts?.selectedSubServices ?? [],
-    mode: opts?.mode ?? "express",
+    mode: initialMode,
     dateISO: today.iso,
     dateLabel: today.label,
     timeSlot:
-      opts?.mode === "scheduled" ? "10:00 AM" : "Express (Next 15 mins)",
+      initialMode === "scheduled" ? "10:00 AM" : "Express (Next 15 mins)",
     propertyType: "residence",
     address: opts?.address || defaultAddress || "12 Freedom Street, Wuse 2, Abuja",
     accessNote: "",
@@ -86,8 +103,9 @@ function buildInitialDraft(
     bringMaterials: false,
     notifyBeforeArrival: true,
     paymentMethod: "card",
-    promoCode: "FIRSTFIX20",
+    promoCode: "NONE",
     escrowAgreed: true,
+    idempotencyKey: createIdempotencyKey(),
   };
 }
 
@@ -97,6 +115,7 @@ interface BookingFlowContextValue {
   confirmedBooking: LiveBooking | null;
   startBooking: (artisan: Artisan, opts?: StartBookingOptions) => void;
   updateDraft: (patch: Partial<BookingDraft>) => void;
+  regenerateIdempotencyKey: () => void;
   setConfirmedBooking: (booking: LiveBooking | null) => void;
   resetBooking: () => void;
 }
@@ -127,7 +146,27 @@ export function BookingFlowProvider({
   );
 
   const updateDraft = useCallback((patch: Partial<BookingDraft>) => {
-    setDraft((prev) => ({ ...prev, ...patch }));
+    setDraft((prev) => {
+      const materialChange =
+        (patch.artisan && patch.artisan.id !== prev.artisan.id) ||
+        (patch.mode && patch.mode !== prev.mode) ||
+        (patch.dateISO && patch.dateISO !== prev.dateISO) ||
+        (patch.timeSlot && patch.timeSlot !== prev.timeSlot) ||
+        (patch.promoCode !== undefined && patch.promoCode !== prev.promoCode) ||
+        (patch.bringMaterials !== undefined &&
+          patch.bringMaterials !== prev.bringMaterials);
+      return {
+        ...prev,
+        ...patch,
+        ...(materialChange && !patch.idempotencyKey
+          ? { idempotencyKey: createIdempotencyKey() }
+          : {}),
+      };
+    });
+  }, []);
+
+  const regenerateIdempotencyKey = useCallback(() => {
+    setDraft((prev) => ({ ...prev, idempotencyKey: createIdempotencyKey() }));
   }, []);
 
   const resetBooking = useCallback(() => {
@@ -136,24 +175,26 @@ export function BookingFlowProvider({
   }, [fallbackArtisan, savedAddress]);
 
   const pricing = useMemo<BookingPricingBreakdown>(() => {
-    const baseLabor =
+    const rawBase =
       parseInt(draft.artisan.hourlyRate.replace(/[^0-9]/g, ""), 10) || 15000;
+    const baseLabor = Math.max(5000, rawBase);
     const diagnosticFee = 1500;
-    const platformFee = 500;
     const expressFee = draft.mode === "express" ? 2000 : 0;
     const materialsAllowance = draft.bringMaterials ? 3500 : 0;
     const promoDiscount =
       BOOKING_PROMO_DISCOUNTS[draft.promoCode.toUpperCase()] ?? 0;
 
+    // Matches server-authoritative computeAuthoritativeBookingPrice()
     const totalAmount = Math.max(
       5000,
       baseLabor +
         diagnosticFee +
-        platformFee +
         expressFee +
         materialsAllowance -
         promoDiscount
     );
+    // 10% platform commission included in total (no hidden customer surcharge)
+    const platformFee = Math.round(totalAmount * 0.1);
 
     return {
       baseLabor,
@@ -178,6 +219,7 @@ export function BookingFlowProvider({
       confirmedBooking,
       startBooking,
       updateDraft,
+      regenerateIdempotencyKey,
       setConfirmedBooking,
       resetBooking,
     }),
@@ -185,6 +227,7 @@ export function BookingFlowProvider({
       confirmedBooking,
       draft,
       pricing,
+      regenerateIdempotencyKey,
       resetBooking,
       startBooking,
       updateDraft,

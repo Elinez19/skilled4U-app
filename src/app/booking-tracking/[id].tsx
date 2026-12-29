@@ -15,7 +15,7 @@ import { playMotionSound } from "@/motion/sounds";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Dimensions,
   Image,
@@ -76,34 +76,67 @@ export default function LiveBookingTrackingScreen() {
     triggerLiveAlert,
   } = useMarketplace();
 
-  const artisan = useMemo(() => {
-    const pool = artisans.length > 0 ? artisans : ARTISANS;
-    return pool.find((a) => a.id === id) ?? ARTISANS.find((a) => a.id === id) ?? pool[0];
-  }, [artisans, id]);
-
+  // Resolve booking by bookingId first, falling back to artisanId for legacy deep links
   const liveBooking = useMemo(
     () =>
-      bookings.find((b) => b.artisanId === artisan.id && b.tab === "Upcoming") ??
+      bookings.find((b) => b.id === id) ??
+      bookings.find((b) => b.artisanId === id && b.tab === "Upcoming") ??
       activeBooking,
-    [activeBooking, artisan.id, bookings]
+    [activeBooking, bookings, id]
   );
 
+  const artisan = useMemo(() => {
+    const pool = artisans.length > 0 ? artisans : ARTISANS;
+    const targetArtisanId = liveBooking?.artisanId || id;
+    return (
+      pool.find((a) => a.id === targetArtisanId) ??
+      ARTISANS.find((a) => a.id === targetArtisanId) ??
+      pool[0]
+    );
+  }, [artisans, id, liveBooking?.artisanId]);
+
+  const derivedStageIdx = useMemo(() => {
+    switch (liveBooking?.status) {
+      case "In Progress":
+      case "Completed":
+        return 3;
+      case "Arrived":
+        return 2;
+      case "On the Way":
+        return 1;
+      default:
+        return 0;
+    }
+  }, [liveBooking?.status]);
+
   const [coords, setCoords] = useState({ lat: 9.0765, lon: 7.4765 });
-  const [stageIdx, setStageIdx] = useState(1);
+  const [stageIdx, setStageIdx] = useState(derivedStageIdx);
   const [showSafety, setShowSafety] = useState(false);
   const [isCompleting, setIsCompleting] = useState(false);
   const [celebrateTick, setCelebrateTick] = useState(0);
 
-  const currentStage = STAGES[stageIdx];
+  useEffect(() => {
+    setStageIdx(derivedStageIdx);
+  }, [derivedStageIdx]);
+
+  const currentStage = STAGES[stageIdx] ?? STAGES[0];
+  const displayPin = liveBooking?.securityPin || "----";
 
   const handleStageSelect = (idx: number) => {
+    // Only artisans can advance dispatch stages; customers view live server state read-only
+    if (role !== "artisan") {
+      showIsland({
+        title: "Live Status Synced",
+        subtitle: `Current stage: ${currentStage.label}. Your artisan updates arrival progress live.`,
+        tone: "info",
+      });
+      return;
+    }
     triggerSelectionHaptic();
     playMotionSound("tick");
     setStageIdx(idx);
     const stage = STAGES[idx];
-    // Backend RBAC: only artisans (or admins) may transition to accepted/in_progress;
-    // clients can mark completed/cancelled, so intermediate taps remain a live preview for clients.
-    if (liveBooking && role === "artisan") {
+    if (liveBooking) {
       updateBookingStatus(liveBooking.id, stage.bookingStatus);
     }
     if (idx === 2) {
@@ -111,18 +144,18 @@ export default function LiveBookingTrackingScreen() {
         id: `arrived-${Date.now()}`,
         eyebrow: "ARTISAN ARRIVED",
         title: `${artisan.name} is outside`,
-        message: `Share your verified Handshake PIN to begin ${liveBooking.service} with Safe Pay protection.`,
+        message: `Share your verified Handshake PIN after ${liveBooking?.service || "service"} is completed.`,
         badgeText: "AT GATE",
-        securityPin: liveBooking.securityPin,
+        securityPin: displayPin,
         avatar: artisan.avatarSource,
         primaryLabel: "Got It",
-        primaryRoute: `/booking-tracking/${artisan.id}`,
+        primaryRoute: `/booking-tracking/${liveBooking?.id || artisan.id}`,
       });
     } else if (idx === 3) {
       setCelebrateTick((t) => t + 1);
       showIsland({
         title: "Work Started!",
-        subtitle: `${artisan.name} verified with PIN ${liveBooking.securityPin}`,
+        subtitle: `${artisan.name} is now working on your job`,
         tone: "success",
       });
     }
@@ -216,7 +249,7 @@ export default function LiveBookingTrackingScreen() {
             style={styles.pinBadge}
           >
             <Text style={styles.pinLabel}>PIN</Text>
-            <Text style={styles.pinCode}>{liveBooking.securityPin}</Text>
+            <Text style={styles.pinCode}>{displayPin}</Text>
           </Pressable>
         </View>
 
@@ -366,7 +399,7 @@ export default function LiveBookingTrackingScreen() {
       <SafetyToolkitModal
         visible={showSafety}
         artisanName={artisan.name}
-        securityPin={liveBooking.securityPin}
+        securityPin={displayPin}
         onClose={() => setShowSafety(false)}
       />
     </View>

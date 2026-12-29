@@ -1,7 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
+import * as Crypto from "expo-crypto";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Image,
   KeyboardAvoidingView,
@@ -37,7 +38,8 @@ import {
 import { colors, gradients, shadows } from "../../constants/theme";
 import { useBookingFlow } from "../../context/BookingFlowContext";
 import { useMarketplace } from "../../context/MarketplaceContext";
-import { ARTISANS } from "../../data/artisans";
+import { Artisan, ARTISANS } from "../../data/artisans";
+import { useMatchArtisansMutation } from "../../hooks/useBookings";
 import { useDynamicIsland } from "../../motion/DynamicIslandContext";
 import { triggerLightHaptic, triggerSelectionHaptic } from "../../motion/haptics";
 import { playMotionSound } from "../../motion/sounds";
@@ -84,9 +86,17 @@ export default function InstantDispatchScreen() {
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
   const { showIsland } = useDynamicIsland();
-  const { role, artisans, coords, savedAddress, createBookingAsync } =
-    useMarketplace();
+  const {
+    isAuthenticated,
+    role,
+    artisans,
+    coords,
+    savedAddress,
+    createBookingAsync,
+    payBookingEscrow,
+  } = useMarketplace();
   const { startBooking, setConfirmedBooking } = useBookingFlow();
+  const matchMutation = useMatchArtisansMutation();
 
   useEffect(() => {
     if (role === "artisan") {
@@ -108,6 +118,13 @@ export default function InstantDispatchScreen() {
     "configure"
   );
   const [isDispatching, setIsDispatching] = useState(false);
+  const [liveMatchedArtisan, setLiveMatchedArtisan] = useState<Artisan | null>(
+    null
+  );
+  const [liveEtaText, setLiveEtaText] = useState<string | null>(null);
+  const [dispatchError, setDispatchError] = useState<string | null>(null);
+  const isDispatchingRef = useRef(false);
+  const dispatchIdemRef = useRef(`bk_disp_${Date.now()}`);
 
   const radarPulse = useSharedValue(0);
 
@@ -141,23 +158,107 @@ export default function InstantDispatchScreen() {
     DISPATCH_SERVICES[0];
 
   const matchedArtisan =
+    liveMatchedArtisan ??
     artisans.find(
       (a) =>
-        a.trade.toLowerCase().includes(activeService.label.toLowerCase().split(" ")[0])
-    ) ?? activeService.artisan;
+        a.trade
+          .toLowerCase()
+          .includes(activeService.label.toLowerCase().split(" ")[0]) &&
+        a.isOnline &&
+        a.availabilityStatus !== "busy_on_job"
+    ) ??
+    activeService.artisan;
 
   const basePrice =
-    parseInt(activeService.price.replace(/[^0-9]/g, ""), 10) || 15000;
-  const totalEstimate = tier === "express" ? basePrice + 2000 : basePrice;
+    Math.max(
+      5000,
+      parseInt(matchedArtisan.hourlyRate.replace(/[^0-9]/g, ""), 10) || 15000
+    );
+  const diagnosticFee = 1500;
+  const totalEstimate =
+    basePrice + diagnosticFee + (tier === "express" ? 2000 : 0);
 
-  const handleStartMatching = () => {
+  const handleStartMatching = async () => {
+    setDispatchError(null);
     setStage("matching");
     playMotionSound("whoosh");
+    try {
+      dispatchIdemRef.current = `bk_disp_${Crypto.randomUUID()}`;
+    } catch {
+      dispatchIdemRef.current = `bk_disp_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    }
     showIsland({
       title: "Scanning Nearby Pros...",
       subtitle: `Finding verified ${activeService.label.toLowerCase()} specialists`,
       tone: "loading",
     });
+
+    if (isAuthenticated) {
+      try {
+        const candidates = await matchMutation.mutateAsync({
+          trade: activeService.label,
+          mode: tier === "express" ? "express" : "scheduled",
+          latitude: mapCoords.lat,
+          longitude: mapCoords.lon,
+          limit: 5,
+        });
+
+        if (!candidates || candidates.length === 0) {
+          setStage("configure");
+          const msg =
+            tier === "express"
+              ? `All verified ${activeService.label.toLowerCase()} pros are currently busy or offline. Try Standard mode or schedule a later slot.`
+              : `No available ${activeService.label.toLowerCase()} pros found right now.`;
+          setDispatchError(msg);
+          showIsland({
+            title: "No Free Pros Right Now",
+            subtitle: msg,
+            tone: "warning",
+          });
+          return;
+        }
+
+        const top = candidates[0];
+        const uiMatch =
+          artisans.find((a) => a.id === top.id) ?? {
+            ...activeService.artisan,
+            id: top.id,
+            name: top.name,
+            trade: top.trade,
+            rating: top.rating,
+            reviews: top.reviewsCount,
+            distance: top.distance,
+            categoryId: top.categoryId || "",
+            hourlyRate: top.hourlyRate,
+            isOnline: top.isOnline,
+            availabilityStatus: "available_now" as const,
+          };
+        setLiveMatchedArtisan(uiMatch);
+        setLiveEtaText(`${top.etaMinutes} mins`);
+        setStage("matched");
+        playMotionSound("pop");
+        showIsland({
+          title: `${uiMatch.name} Matched!`,
+          subtitle: `${top.etaMinutes} mins ETA • ${top.distance} away`,
+          avatar: uiMatch.avatarSource,
+          tone: "success",
+        });
+        return;
+      } catch (err) {
+        setStage("configure");
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "Could not scan available artisans. Please try again.";
+        setDispatchError(msg);
+        showIsland({
+          title: "Match Failed",
+          subtitle: msg,
+          tone: "warning",
+        });
+        return;
+      }
+    }
 
     setTimeout(() => {
       setStage("matched");
@@ -171,16 +272,19 @@ export default function InstantDispatchScreen() {
         avatar: matchedArtisan.avatarSource,
         tone: "success",
       });
-    }, 1350);
+    }, 1100);
   };
 
   const handleConfirmDispatch = async () => {
-    if (isDispatching) return;
+    if (isDispatchingRef.current || isDispatching) return;
+    isDispatchingRef.current = true;
     setIsDispatching(true);
+    setDispatchError(null);
     try {
+      const bookingMode = tier === "express" ? "express" : "scheduled";
       startBooking(matchedArtisan, {
         serviceTitle: `${activeService.label} Dispatch`,
-        mode: tier === "express" ? "express" : "scheduled",
+        mode: bookingMode,
         address: dispatchAddress,
         notes: landmark.trim(),
       });
@@ -193,18 +297,38 @@ export default function InstantDispatchScreen() {
         artisanTrade: matchedArtisan.trade,
         dateTime:
           tier === "express"
-            ? `Today • Express (${activeService.eta})`
+            ? `Today • Express (${liveEtaText || activeService.eta})`
             : "Today • Standard (25m)",
+        bookingMode,
         scheduledDate: new Date().toISOString().split("T")[0],
-        scheduledTime: tier === "express" ? "Express Dispatch" : "Standard Dispatch",
+        scheduledTime:
+          tier === "express" ? "Express (Next 15 mins)" : "4:00 PM",
+        idempotencyKey: dispatchIdemRef.current,
+        expectedTotal: totalEstimate,
         priceNumeric: totalEstimate,
         address: dispatchAddress,
         notes: landmark.trim() || undefined,
-        paymentMethod: "wallet",
+        paymentMethod: "card",
       });
+
+      if (isAuthenticated && created.isLiveApi) {
+        await payBookingEscrow(created.id, "card");
+      }
 
       setConfirmedBooking(created);
       router.replace("/booking/confirmation" as any);
+    } catch (err) {
+      isDispatchingRef.current = false;
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "This artisan was just booked by someone else. Tap to match another pro.";
+      setDispatchError(msg);
+      showIsland({
+        title: "Dispatch Unavailable",
+        subtitle: msg,
+        tone: "warning",
+      });
     } finally {
       setIsDispatching(false);
     }
@@ -400,6 +524,29 @@ export default function InstantDispatchScreen() {
                 checked={prioritizeVerified}
                 onToggle={setPrioritizeVerified}
               />
+
+              {dispatchError ? (
+                <View
+                  style={{
+                    marginTop: 12,
+                    padding: 12,
+                    borderRadius: 16,
+                    backgroundColor: "#FEF2F2",
+                    borderWidth: 1,
+                    borderColor: "#FCA5A5",
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontFamily: "Poppins-Medium",
+                      fontSize: 12,
+                      color: "#B91C1C",
+                    }}
+                  >
+                    {dispatchError}
+                  </Text>
+                </View>
+              ) : null}
             </Animated.View>
           ) : stage === "matching" ? (
             <View style={styles.matchingStage}>

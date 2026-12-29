@@ -86,6 +86,11 @@ export function mapApiArtisanToUi(
     profileImage: resolvedProfileUrl || "",
     avatarSource,
     isOnline: Boolean(row.isOnline),
+    isBusy: Boolean(row.isBusy),
+    availabilityStatus:
+      row.availabilityStatus ||
+      (row.isOnline ? (row.isBusy ? "busy_on_job" : "available_now") : "offline"),
+    nextAvailableAt: row.nextAvailableAt ?? null,
     hourlyRate:
       row.hourlyRate ||
       `₦${(row.hourlyRateNumeric || 15000).toLocaleString()}`,
@@ -108,21 +113,35 @@ export function mapBookingStatusToTab(
   status: BookingStatus
 ): "Upcoming" | "Completed" | "Cancelled" {
   if (status === "completed") return "Completed";
-  if (status === "cancelled" || status === "disputed") return "Cancelled";
+  if (status === "cancelled" || status === "expired" || status === "disputed") {
+    return "Cancelled";
+  }
   return "Upcoming";
 }
 
 export function formatBookingStatusLabel(
   status: BookingStatus
-): "On the Way" | "Confirmed" | "Pending" | "Completed" | "Cancelled" {
+):
+  | "Pending"
+  | "Confirmed"
+  | "On the Way"
+  | "Arrived"
+  | "In Progress"
+  | "Completed"
+  | "Cancelled" {
   switch (status) {
-    case "in_progress":
-      return "On the Way";
     case "accepted":
       return "Confirmed";
+    case "en_route":
+      return "On the Way";
+    case "arrived":
+      return "Arrived";
+    case "in_progress":
+      return "In Progress";
     case "completed":
       return "Completed";
     case "cancelled":
+    case "expired":
     case "disputed":
       return "Cancelled";
     default:

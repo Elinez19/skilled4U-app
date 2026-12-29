@@ -65,6 +65,7 @@ export default function BookingsScreen() {
     savedAddress,
     createBookingAsync,
     updateBookingStatus,
+    verifyBookingPinAsync,
     cancelBooking,
     refreshMarketplace,
     openPendingApprovalModal,
@@ -204,21 +205,8 @@ export default function BookingsScreen() {
         router.push(`/job/${found.jobId}` as any);
         return;
       }
-      showIsland({
-        title: "Notifying client...",
-        subtitle: found.service,
-        tone: "loading",
-      });
-      setTimeout(() => {
-        setCelebrateTick((t) => t + 1);
-        updateBookingStatus(found.id, "Completed");
-        showIsland({
-          title: "Client confirmed!",
-          subtitle: found.service,
-          badgeText: `+${found.price}`,
-          tone: "reward",
-        });
-      }, 900);
+      // Enforce server-side 4-digit Handshake PIN verification for artisan completion
+      setCompletingArtisanJob(found);
       return;
     }
 
@@ -231,7 +219,7 @@ export default function BookingsScreen() {
         avatar: found.avatar,
         tone: "info",
       });
-      router.push(`/booking-tracking/${found.artisanId}` as any);
+      router.push(`/booking-tracking/${encodeURIComponent(found.id)}` as any);
     }
   };
 
@@ -246,6 +234,11 @@ export default function BookingsScreen() {
 
   const handleBoardSlideConfirm = () => {
     if (!activeBoardItem) return;
+    if (role === "artisan" && activeBoardBooking) {
+      setCompletingArtisanJob(activeBoardBooking);
+      setBoardSlideStatus("idle");
+      return;
+    }
     setBoardSlideStatus("loading");
     showIsland({
       title:
@@ -299,16 +292,18 @@ export default function BookingsScreen() {
         </View>
 
         <View className="flex-row items-center gap-2">
-          <Pressable
-            onPress={() => {
-              triggerSelectionHaptic();
-              setRole(role === "customer" ? "artisan" : "customer");
-              setBoardIndex(0);
-            }}
-            style={styles.smallGlassPill}
-          >
-            <Ionicons name="swap-horizontal" size={14} color={colors.brand.royal} />
-          </Pressable>
+          {!isAuthenticated ? (
+            <Pressable
+              onPress={() => {
+                triggerSelectionHaptic();
+                setRole(role === "customer" ? "artisan" : "customer");
+                setBoardIndex(0);
+              }}
+              style={styles.smallGlassPill}
+            >
+              <Ionicons name="swap-horizontal" size={14} color={colors.brand.royal} />
+            </Pressable>
+          ) : null}
 
           {surface === "deck" ? (
             <DeckModeSwitcher mode={deckMode} onChange={setDeckMode} />
@@ -798,16 +793,18 @@ export default function BookingsScreen() {
         visible={!!completingArtisanJob}
         jobTitle={completingArtisanJob?.service || "Service Job"}
         clientName={completingArtisanJob?.clientName || "Client"}
+        expectedPin={completingArtisanJob?.securityPin}
         onClose={() => setCompletingArtisanJob(null)}
+        onVerifyPin={async (pin) => {
+          if (!completingArtisanJob) return;
+          await verifyBookingPinAsync(completingArtisanJob.id, pin);
+        }}
         onSuccessCompletion={() => {
-          if (completingArtisanJob) {
-            updateBookingStatus(completingArtisanJob.id, "Completed");
-          }
           setCompletingArtisanJob(null);
           setCelebrateTick((t) => t + 1);
           showIsland({
             title: "Job Completed!",
-            subtitle: "Payment released",
+            subtitle: "Handshake PIN verified",
             badgeText: completingArtisanJob?.price ?? "+₦15,000",
             tone: "reward",
           });

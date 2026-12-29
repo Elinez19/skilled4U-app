@@ -26,6 +26,7 @@ import {
   useBookings,
   useCreateBookingMutation,
   useUpdateBookingStatusMutation,
+  useVerifyBookingPinMutation,
 } from "../hooks/useBookings";
 import { useCategories } from "../hooks/useCategories";
 import {
@@ -82,7 +83,12 @@ export interface LiveBooking {
   price: string;
   priceNumeric: number;
   status: BookingStatus;
-  paymentStatus?: "unpaid" | "escrowed" | "released" | "refunded";
+  paymentStatus?: "unpaid" | "escrowed" | "released" | "refunded" | "refund_pending";
+  bookingMode?: "express" | "scheduled";
+  version?: number;
+  holdExpiresAt?: string | null;
+  pinRequiredForCompletion?: boolean;
+  cancellationReason?: string | null;
   avatar: ImageSourcePropType;
   jobImage: ImageSourcePropType;
   address: string;
@@ -157,8 +163,15 @@ export interface CreateBookingInput {
   artisanName: string;
   artisanTrade?: string;
   dateTime: string;
+  bookingMode?: "express" | "scheduled";
   scheduledDate?: string;
   scheduledTime?: string;
+  scheduledStartAt?: string;
+  bringMaterials?: boolean;
+  promoCode?: string | null;
+  idempotencyKey?: string;
+  expectedTotal?: number;
+  clientPhone?: string;
   priceNumeric: number;
   address: string;
   notes?: string;
@@ -216,8 +229,10 @@ interface MarketplaceContextValue {
   updateBookingStatus: (bookingId: string, nextStatus: BookingStatus) => void;
   updateBookingStatusAsync: (
     bookingId: string,
-    nextStatus: BookingStatus
+    nextStatus: BookingStatus,
+    options?: { cancellationReason?: string; completionPin?: string }
   ) => Promise<void>;
+  verifyBookingPinAsync: (bookingId: string, pin: string) => Promise<void>;
   cancelBooking: (bookingId: string, reason: string) => void;
   payBookingEscrow: (
     bookingId: string,
@@ -439,7 +454,9 @@ function toApiBookingStatus(status: BookingStatus): ApiBookingStatus {
     case "Confirmed":
       return "accepted";
     case "On the Way":
+      return "en_route";
     case "Arrived":
+      return "arrived";
     case "In Progress":
       return "in_progress";
     case "Completed":
@@ -459,10 +476,10 @@ function mapApiBookingToLive(
     artisansList.find(
       (a) => a.id === row.artisanId || a.name === row.artisanName
     ) ?? ARTISANS[0];
-  const pinDigits = row.bookingCode
-    .replace(/[^0-9]/g, "")
-    .padEnd(4, "4")
-    .slice(0, 4);
+
+  // SECURITY: Never derive Handshake PIN from public bookingCode digits.
+  // Use only the server-provided handshakePin (which is redacted for artisans).
+  const serverPin = row.handshakePin || "";
 
   return {
     id: row.id,
@@ -478,12 +495,22 @@ function mapApiBookingToLive(
     priceNumeric: row.agreedAmount,
     status: formatBookingStatusLabel(row.status),
     paymentStatus: row.paymentStatus,
+    bookingMode: row.bookingMode,
+    version: row.version,
+    holdExpiresAt: row.holdExpiresAt ?? null,
+    pinRequiredForCompletion: Boolean(row.pinRequiredForCompletion),
+    cancellationReason: row.cancellationReason ?? null,
     avatar: matched?.avatarSource ?? images.artisanEmeka,
     jobImage: matched?.recentWork?.[0] ?? images.featuredSinkPipes,
     address: row.address,
     distance: matched?.distance || "2.0 km",
-    etaMinutes: row.status === "in_progress" ? 12 : 20,
-    securityPin: pinDigits,
+    etaMinutes:
+      row.status === "en_route"
+        ? 12
+        : row.status === "arrived" || row.status === "in_progress"
+          ? 0
+          : 20,
+    securityPin: serverPin,
     tab: mapBookingStatusToTab(row.status),
     notes: row.description,
     isLiveApi: true,
@@ -592,6 +619,7 @@ export function MarketplaceProvider({
 
   const createBookingMutation = useCreateBookingMutation();
   const updateBookingMutation = useUpdateBookingStatusMutation();
+  const verifyBookingPinMutation = useVerifyBookingPinMutation();
   const initPaymentMutation = useInitializePaymentMutation();
   const releaseEscrowMutation = useReleaseEscrowMutation();
   const createReviewMutation = useCreateReviewMutation();
@@ -852,18 +880,23 @@ export function MarketplaceProvider({
     return localArtisanBalance;
   }, [isAuthenticated, localArtisanBalance, paymentsQuery.data]);
 
-  const setRole = useCallback((next: UserRole) => {
-    setLocalRoleState(next);
-    AsyncStorage.getItem("skilled4u_user_draft")
-      .then((raw) => {
-        const existing = raw ? JSON.parse(raw) : {};
-        return AsyncStorage.setItem(
-          "skilled4u_user_draft",
-          JSON.stringify({ ...existing, role: next })
-        );
-      })
-      .catch(() => {});
-  }, []);
+  const setRole = useCallback(
+    (next: UserRole) => {
+      // Authenticated sessions are strictly bound to their server-verified account role.
+      if (authUser) return;
+      setLocalRoleState(next);
+      AsyncStorage.getItem("skilled4u_user_draft")
+        .then((raw) => {
+          const existing = raw ? JSON.parse(raw) : {};
+          return AsyncStorage.setItem(
+            "skilled4u_user_draft",
+            JSON.stringify({ ...existing, role: next })
+          );
+        })
+        .catch(() => {});
+    },
+    [authUser]
+  );
 
   const setSavedAddress = useCallback(
     (addr: string) => {
@@ -925,11 +958,25 @@ export function MarketplaceProvider({
           categoryId: input.categoryId ?? (matched.categoryId || null),
           serviceTitle: input.service,
           description: input.notes || input.service,
+          bookingMode:
+            input.bookingMode ??
+            (/express|instant|now/i.test(input.scheduledTime || "")
+              ? "express"
+              : "scheduled"),
           scheduledDate:
             input.scheduledDate || new Date().toISOString().split("T")[0],
           scheduledTime: input.scheduledTime || "10:00 AM",
+          scheduledStartAt: input.scheduledStartAt,
+          timezoneOffsetMinutes: -new Date().getTimezoneOffset(),
+          bringMaterials: Boolean(input.bringMaterials),
+          promoCode:
+            input.promoCode && input.promoCode !== "NONE"
+              ? input.promoCode
+              : null,
+          idempotencyKey: input.idempotencyKey,
+          expectedTotal: input.expectedTotal,
+          clientPhone: input.clientPhone,
           address: input.address || savedAddress,
-          agreedAmount: Math.max(1000, Math.round(input.priceNumeric)),
         });
 
         const mapped = mapApiBookingToLive(created, artisans);
@@ -1039,13 +1086,20 @@ export function MarketplaceProvider({
   );
 
   const updateBookingStatusAsync = useCallback(
-    async (bookingId: string, nextStatus: BookingStatus): Promise<void> => {
+    async (
+      bookingId: string,
+      nextStatus: BookingStatus,
+      options?: { cancellationReason?: string; completionPin?: string }
+    ): Promise<void> => {
       const target = bookings.find((b) => b.id === bookingId);
 
       if (isAuthenticated && target?.isLiveApi) {
         await updateBookingMutation.mutateAsync({
           id: bookingId,
           status: toApiBookingStatus(nextStatus),
+          expectedVersion: target.version,
+          cancellationReason: options?.cancellationReason,
+          completionPin: options?.completionPin,
         });
       } else {
         setLocalBookings((prev) =>
@@ -1078,6 +1132,26 @@ export function MarketplaceProvider({
     [bookings, isAuthenticated, pushNotification, updateBookingMutation]
   );
 
+  const verifyBookingPinAsync = useCallback(
+    async (bookingId: string, pin: string): Promise<void> => {
+      const target = bookings.find((b) => b.id === bookingId);
+      if (isAuthenticated && target?.isLiveApi) {
+        await verifyBookingPinMutation.mutateAsync({ bookingId, pin });
+      } else {
+        if (target?.securityPin && pin !== target.securityPin) {
+          throw new Error("Incorrect 4-digit Handshake PIN.");
+        }
+        await updateBookingStatusAsync(bookingId, "Completed");
+      }
+    },
+    [
+      bookings,
+      isAuthenticated,
+      updateBookingStatusAsync,
+      verifyBookingPinMutation,
+    ]
+  );
+
   const updateBookingStatus = useCallback(
     (bookingId: string, nextStatus: BookingStatus) => {
       void updateBookingStatusAsync(bookingId, nextStatus).catch((err) => {
@@ -1096,17 +1170,31 @@ export function MarketplaceProvider({
 
   const cancelBooking = useCallback(
     (bookingId: string, reason: string) => {
-      updateBookingStatus(bookingId, "Cancelled");
-      pushNotification({
-        category: "Bookings",
-        title: "Booking Cancelled",
-        subtitle: `Reason: ${reason}`,
-        details: `Your cancellation request (${reason}) has been processed.`,
-        icon: "close-circle-outline",
-        route: "/(tabs)/jobs",
-      });
+      void updateBookingStatusAsync(bookingId, "Cancelled", {
+        cancellationReason: reason,
+      })
+        .then(() => {
+          pushNotification({
+            category: "Bookings",
+            title: "Booking Cancelled",
+            subtitle: `Reason: ${reason}`,
+            details: `Your cancellation request (${reason}) has been processed.`,
+            icon: "close-circle-outline",
+            route: "/(tabs)/jobs",
+          });
+        })
+        .catch((err) => {
+          Toast.show({
+            type: "error",
+            text1: "Cancellation Failed",
+            text2:
+              err instanceof Error
+                ? err.message
+                : "Could not cancel this booking.",
+          });
+        });
     },
-    [pushNotification, updateBookingStatus]
+    [pushNotification, updateBookingStatusAsync]
   );
 
   const payBookingEscrow = useCallback(
@@ -1429,6 +1517,7 @@ export function MarketplaceProvider({
         createBookingAsync,
         updateBookingStatus,
         updateBookingStatusAsync,
+        verifyBookingPinAsync,
         cancelBooking,
         payBookingEscrow,
         releaseBookingEscrow,

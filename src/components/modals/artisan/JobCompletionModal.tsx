@@ -18,52 +18,84 @@ interface JobCompletionModalProps {
   clientName?: string;
   expectedPin?: string;
   onClose: () => void;
+  onVerifyPin?: (pin: string) => Promise<void>;
   onSuccessCompletion: () => void;
 }
 
 export function JobCompletionModal({
   visible,
   clientName = "Aisha Bello",
+  expectedPin,
   onClose,
+  onVerifyPin,
   onSuccessCompletion,
 }: JobCompletionModalProps) {
   const [pin, setPin] = useState("");
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
-  const handleVerify = () => {
+  const handleVerify = async () => {
+    if (isVerifying) return;
     if (pin.length < 4) {
-      Toast.show({
-        type: "error",
-        text1: "Incomplete Code",
-        text2: "Please enter all 4 digits from the client.",
-      });
+      setErrorMsg("Please enter all 4 digits from the client.");
       return;
     }
 
-    Toast.show({
-      type: "success",
-      text1: "Job Completed!",
-      text2: "Payment has been released to your Artisan Wallet.",
-    });
-    setPin("");
-    onSuccessCompletion();
-    onClose();
+    setErrorMsg(null);
+    setIsVerifying(true);
+    try {
+      if (onVerifyPin) {
+        await onVerifyPin(pin);
+      } else if (expectedPin && pin !== expectedPin) {
+        throw new Error("Incorrect 4-digit Handshake PIN. Ask the client to double-check.");
+      }
+
+      Toast.show({
+        type: "success",
+        text1: "Job Completed!",
+        text2: "Handshake PIN verified. Payment release unlocked.",
+      });
+      setPin("");
+      onSuccessCompletion();
+      onClose();
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Incorrect Handshake PIN. Please check with the client.";
+      setErrorMsg(msg);
+      Toast.show({
+        type: "error",
+        text1: "PIN Verification Failed",
+        text2: msg,
+      });
+    } finally {
+      setIsVerifying(false);
+    }
   };
 
   return (
     <BaseBottomSheet
       visible={visible}
-      onClose={onClose}
+      onClose={() => {
+        if (!isVerifying) {
+          setErrorMsg(null);
+          setPin("");
+          onClose();
+        }
+      }}
       title="Verify Job Completion"
       subtitle={`Service for ${clientName}`}
       maxHeight="80%"
       footer={
         <GlossyButton
-          title="Verify & Release Payment"
+          title="Verify & Complete Job"
           variant="blue"
           size="md"
+          loading={isVerifying}
           rightIcon="shield-checkmark-outline"
-          disabled={pin.length < 4}
+          disabled={pin.length < 4 || isVerifying}
           onPress={handleVerify}
         />
       }
@@ -97,6 +129,7 @@ export function JobCompletionModal({
               style={[
                 styles.pinBox,
                 (digit || isCurrent) && styles.pinBoxActive,
+                errorMsg ? styles.pinBoxError : null,
               ]}
             >
               <Text style={styles.pinDigit}>{digit}</Text>
@@ -109,6 +142,7 @@ export function JobCompletionModal({
         ref={inputRef}
         value={pin}
         onChangeText={(text) => {
+          setErrorMsg(null);
           const cleaned = text.replace(/[^0-9]/g, "");
           if (cleaned.length <= 4) setPin(cleaned);
         }}
@@ -117,6 +151,13 @@ export function JobCompletionModal({
         style={styles.hiddenInput}
       />
 
+      {errorMsg ? (
+        <View style={styles.errorBox}>
+          <Ionicons name="alert-circle" size={18} color="#DC2626" />
+          <Text style={styles.errorText}>{errorMsg}</Text>
+        </View>
+      ) : null}
+
       <View style={styles.infoBox}>
         <Ionicons
           name="information-circle-outline"
@@ -124,8 +165,8 @@ export function JobCompletionModal({
           color={colors.brand.royal}
         />
         <Text style={styles.infoText}>
-          Entering this code confirms the client has inspected and approved the
-          workmanship.
+          This code is verified securely on the Skilled4U server and confirms
+          the client inspected and approved the workmanship.
         </Text>
       </View>
     </BaseBottomSheet>
@@ -186,6 +227,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.brand.iceTint,
     borderColor: colors.brand.royal,
   },
+  pinBoxError: {
+    borderColor: "#DC2626",
+    backgroundColor: "#FEF2F2",
+  },
   pinDigit: {
     fontFamily: "Poppins-Bold",
     fontSize: 24,
@@ -196,6 +241,23 @@ const styles = StyleSheet.create({
     opacity: 0,
     height: 0,
     width: 0,
+  },
+  errorBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#FEF2F2",
+    borderWidth: 1,
+    borderColor: "#FCA5A5",
+    borderRadius: 16,
+    padding: 12,
+    marginBottom: 12,
+  },
+  errorText: {
+    flex: 1,
+    marginLeft: 8,
+    fontFamily: "Poppins-Medium",
+    fontSize: 12,
+    color: "#B91C1C",
   },
   infoBox: {
     flexDirection: "row",

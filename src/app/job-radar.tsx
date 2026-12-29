@@ -150,7 +150,7 @@ export default function ArtisanJobRadarScreen() {
     nearbyLeads.find((j) => j.id === selectedJobId) ?? nearbyLeads[0];
 
   const isSelectedApplied = appliedJobIds.includes(selectedJob.id);
-  const platformFee = Math.round(selectedJob.budgetNumeric * 0.05);
+  const platformFee = Math.round(selectedJob.budgetNumeric * 0.1);
   const netTakeHome = selectedJob.budgetNumeric - platformFee;
   const activeJobsCount = useMemo(
     () => bookings.filter((b) => b.tab === "Upcoming").length,
@@ -692,7 +692,7 @@ export default function ArtisanJobRadarScreen() {
               </View>
               <View style={styles.payoutDivider} />
               <View>
-                <Text style={styles.payoutLabel}>Est. Net Take-Home (95%)</Text>
+                <Text style={styles.payoutLabel}>Est. Net Take-Home (90%)</Text>
                 <Text style={styles.payoutNet}>
                   ₦{netTakeHome.toLocaleString()}
                 </Text>
