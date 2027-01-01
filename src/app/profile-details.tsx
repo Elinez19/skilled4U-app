@@ -324,6 +324,10 @@ export default function ProfileDetailsScreen() {
   };
 
   const kycStatus = artisan?.kycStatus || "pending";
+  const isKycActionRequired =
+    kycStatus === "rejected" ||
+    kycStatus === "resubmission_required" ||
+    kycStatus === "reverification_required";
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "left", "right"]}>
@@ -386,7 +390,7 @@ export default function ProfileDetailsScreen() {
                     name={
                       kycStatus === "verified"
                         ? "shield-checkmark"
-                        : kycStatus === "rejected"
+                        : isKycActionRequired
                           ? "alert-circle"
                           : "document-text-outline"
                     }
@@ -394,7 +398,7 @@ export default function ProfileDetailsScreen() {
                     color={
                       kycStatus === "verified"
                         ? "#059669"
-                        : kycStatus === "rejected"
+                        : isKycActionRequired
                           ? "#DC2626"
                           : colors.brand.royal
                     }
@@ -405,7 +409,7 @@ export default function ProfileDetailsScreen() {
                     KYC Status:{" "}
                     {kycStatus === "verified"
                       ? "Verified"
-                      : kycStatus === "rejected"
+                      : isKycActionRequired
                         ? "Action Required"
                         : "Pending Verification"}
                   </Text>

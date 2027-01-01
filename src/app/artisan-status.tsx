@@ -259,9 +259,11 @@ export default function ArtisanApprovalHubScreen() {
 
       {/* Top Header */}
       <View className="flex-row items-center justify-between px-5 pt-2 pb-3">
-        <View>
-          <Text style={styles.headerTitle}>Partner Verification</Text>
-          <Text style={styles.headerSub}>
+        <View className="flex-1 min-w-0 mr-2">
+          <Text style={styles.headerTitle} numberOfLines={1}>
+            Partner Verification
+          </Text>
+          <Text style={styles.headerSub} numberOfLines={1}>
             {user?.name ? `Hi, ${user.name}` : "Skilled4U Artisan Pro"}
           </Text>
         </View>
@@ -301,7 +303,7 @@ export default function ArtisanApprovalHubScreen() {
             },
           ]}
         >
-          <View className="flex-row items-center justify-between mb-3">
+          <View className="flex-row items-center justify-between gap-2 mb-3">
             <View
               style={[
                 styles.statusPill,
@@ -318,12 +320,13 @@ export default function ArtisanApprovalHubScreen() {
                   styles.statusPillText,
                   { color: statusConfig.badgeText },
                 ]}
+                numberOfLines={1}
               >
                 {statusConfig.badgeLabel}
               </Text>
             </View>
             {attemptCount > 0 ? (
-              <Text style={styles.attemptText}>
+              <Text style={styles.attemptText} numberOfLines={1}>
                 Attempt {attemptCount}/{maxAttempts}
               </Text>
             ) : null}
@@ -589,17 +592,20 @@ const styles = StyleSheet.create({
   statusPill: {
     flexDirection: "row",
     alignItems: "center",
+    flexShrink: 1,
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 999,
     gap: 5,
   },
   statusPillText: {
+    flexShrink: 1,
     fontFamily: "Poppins-Bold",
     fontSize: 10.5,
     letterSpacing: 0.4,
   },
   attemptText: {
+    flexShrink: 0,
     fontFamily: "Poppins-SemiBold",
     fontSize: 11.5,
     color: colors.brand.slate,

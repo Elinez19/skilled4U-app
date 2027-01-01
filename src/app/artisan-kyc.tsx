@@ -467,7 +467,7 @@ export default function ArtisanKycScreen() {
       <GlossyBackdrop variant="app" />
 
       <View className="flex-row items-center justify-between px-5 pt-2 pb-3">
-        <View className="flex-row items-center">
+        <View className="flex-row items-center flex-1 min-w-0 mr-2">
           <TouchableOpacity
             onPress={() =>
               router.canGoBack()
@@ -478,9 +478,13 @@ export default function ArtisanKycScreen() {
           >
             <Ionicons name="arrow-back" size={20} color="#003B73" />
           </TouchableOpacity>
-          <View>
-            <Text style={styles.pageTitle}>Artisan Verification</Text>
-            <Text style={styles.pageSub}>Identity, Safety &amp; Payout KYC</Text>
+          <View className="flex-1 min-w-0">
+            <Text style={styles.pageTitle} numberOfLines={1}>
+              Artisan Verification
+            </Text>
+            <Text style={styles.pageSub} numberOfLines={1}>
+              Identity, Safety &amp; Payout KYC
+            </Text>
           </View>
         </View>
 
@@ -1241,6 +1245,9 @@ const styles = StyleSheet.create({
     color: colors.brand.slate,
   },
   summaryValue: {
+    flexShrink: 1,
+    textAlign: "right",
+    marginLeft: 12,
     fontFamily: "Poppins-SemiBold",
     fontSize: 13,
     color: colors.brand.ink,

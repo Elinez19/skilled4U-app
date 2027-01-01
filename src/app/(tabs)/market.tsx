@@ -249,19 +249,34 @@ export default function WalletAndEarningsScreen() {
 
       {/* Header */}
       <View className="flex-row items-center justify-between px-5 pt-2 pb-3">
-        <View>
-          <Text style={styles.eyebrow}>
-            {role === "artisan"
-              ? "Automatic 90% Bank Payouts"
-              : "Bachs.io Escrow Protection"}
-          </Text>
-          <Text style={styles.pageTitle}>
-            {role === "customer"
-              ? "Payments"
-              : artisanView === "wallet"
-                ? "Payouts"
-                : "Earnings"}
-          </Text>
+        <View className="flex-row items-center flex-1 min-w-0 mr-2">
+          {router.canGoBack() ? (
+            <Pressable
+              onPress={() => {
+                triggerSelectionHaptic();
+                router.back();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Go back"
+              style={styles.backBtn}
+            >
+              <Ionicons name="chevron-back" size={20} color={colors.brand.ink} />
+            </Pressable>
+          ) : null}
+          <View className="flex-1 min-w-0">
+            <Text style={styles.eyebrow} numberOfLines={1}>
+              {role === "artisan"
+                ? "Automatic 90% Bank Payouts"
+                : "Bachs.io Escrow Protection"}
+            </Text>
+            <Text style={styles.pageTitle} numberOfLines={1}>
+              {role === "customer"
+                ? "Payments"
+                : artisanView === "wallet"
+                  ? "Payouts"
+                  : "Earnings"}
+            </Text>
+          </View>
         </View>
 
         {!isAuthenticated ? (
@@ -558,12 +573,12 @@ export default function WalletAndEarningsScreen() {
             {/* Accurate Artisan Escrow Buckets */}
             {isAuthenticated ? (
               <>
-                <View className="flex-row justify-between mb-3.5">
+                <View style={[styles.halfStatRow, { marginBottom: 14 }]}>
                   <GlossyCard
                     variant="white"
                     borderRadius={22}
                     style={styles.halfStat}
-                    contentStyle={{ padding: 15 }}
+                    contentStyle={styles.halfStatContent}
                   >
                     <Text style={styles.statLabel}>Held in Escrow</Text>
                     <Text style={styles.statValueSmall}>
@@ -575,7 +590,7 @@ export default function WalletAndEarningsScreen() {
                     variant="white"
                     borderRadius={22}
                     style={styles.halfStat}
-                    contentStyle={{ padding: 15 }}
+                    contentStyle={styles.halfStatContent}
                   >
                     <Text style={styles.statLabel}>Processing Bank Transfer</Text>
                     <Text style={styles.statValueSmall}>
@@ -766,7 +781,7 @@ export default function WalletAndEarningsScreen() {
               style={{ marginBottom: 14 }}
               contentStyle={styles.analyticsHero}
             >
-              <View>
+              <View style={{ flex: 1, minWidth: 0, marginRight: 12 }}>
                 <Text style={styles.heroCardEyebrow}>Settled Earnings</Text>
                 <RollingNumber
                   value={`₦${periodArtisanEarnings.toLocaleString()}`}
@@ -818,12 +833,12 @@ export default function WalletAndEarningsScreen() {
               })}
             </View>
 
-            <View className="flex-row justify-between mb-3.5">
+            <View style={[styles.halfStatRow, { marginBottom: 14 }]}>
               <GlossyCard
                 variant="white"
                 borderRadius={22}
                 style={styles.halfStat}
-                contentStyle={{ padding: 16 }}
+                contentStyle={styles.halfStatContent}
               >
                 <Text style={styles.statLabel}>Completed Jobs</Text>
                 <Text style={styles.statValue}>{completedCount}</Text>
@@ -833,7 +848,7 @@ export default function WalletAndEarningsScreen() {
                 variant="white"
                 borderRadius={22}
                 style={styles.halfStat}
-                contentStyle={{ padding: 16 }}
+                contentStyle={styles.halfStatContent}
               >
                 <Text style={styles.statLabel}>Active Bookings</Text>
                 <Text style={styles.statValue}>{upcomingCount}</Text>
@@ -847,30 +862,27 @@ export default function WalletAndEarningsScreen() {
               contentStyle={{ padding: 18 }}
             >
               <Text style={styles.statLabel}>Weekly Revenue Trend</Text>
-              <View className="flex-row items-end justify-between h-32 pt-4 pb-2 border-b border-[#EEF4FC]">
-                {weeklyChartBars.map((bar) => (
-                  <View
-                    key={bar.id}
-                    style={{
-                      height: `${bar.heightPct}%`,
-                      width: 22,
-                      borderTopLeftRadius: 8,
-                      borderTopRightRadius: 8,
-                      overflow: "hidden",
-                    }}
-                  >
-                    <LinearGradient
-                      colors={[...gradients.glossyBlue]}
-                      style={StyleSheet.absoluteFill}
-                    />
+              <View style={styles.chartRow}>
+                {weeklyChartBars.map((bar, idx) => (
+                  <View key={bar.id} style={styles.chartCol}>
+                    <View style={styles.chartBarTrack}>
+                      <View
+                        style={{
+                          height: `${bar.heightPct}%`,
+                          width: 20,
+                          borderTopLeftRadius: 8,
+                          borderTopRightRadius: 8,
+                          overflow: "hidden",
+                        }}
+                      >
+                        <LinearGradient
+                          colors={[...gradients.glossyBlue]}
+                          style={StyleSheet.absoluteFill}
+                        />
+                      </View>
+                    </View>
+                    <Text style={styles.axisLabel}>{`W${idx + 1}`}</Text>
                   </View>
-                ))}
-              </View>
-              <View className="flex-row justify-between pt-2">
-                {["W1", "W2", "W3", "W4", "W5", "W6", "W7", "W8"].map((lbl) => (
-                  <Text key={lbl} style={styles.axisLabel}>
-                    {lbl}
-                  </Text>
                 ))}
               </View>
             </GlossyCard>
@@ -901,6 +913,18 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: "#EDF5FF",
+  },
+  backBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: "rgba(255,255,255,0.95)",
+    borderWidth: 1.5,
+    borderColor: colors.brand.iceBorder,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 10,
+    ...shadows.card,
   },
   eyebrow: {
     fontFamily: "Poppins-Medium",
@@ -972,14 +996,17 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
+    maxWidth: "100%",
     backgroundColor: "rgba(255,255,255,0.18)",
-    borderRadius: 999,
+    borderRadius: 16,
     paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingVertical: 7,
   },
   heroInfoText: {
+    flexShrink: 1,
     fontFamily: "Poppins-Medium",
     fontSize: 11.5,
+    lineHeight: 16,
     color: "#FFFFFF",
   },
   verifiedTag: {
@@ -1079,8 +1106,37 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     includeFontPadding: false,
   },
+  halfStatRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "stretch",
+  },
   halfStat: {
     width: "48.2%",
+  },
+  halfStatContent: {
+    flex: 1,
+    padding: 15,
+    justifyContent: "space-between",
+  },
+  chartRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingTop: 14,
+  },
+  chartCol: {
+    flex: 1,
+    alignItems: "center",
+  },
+  chartBarTrack: {
+    height: 112,
+    width: "100%",
+    justifyContent: "flex-end",
+    alignItems: "center",
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: "#EEF4FC",
+    marginBottom: 8,
   },
   statLabel: {
     fontFamily: "Poppins-Medium",

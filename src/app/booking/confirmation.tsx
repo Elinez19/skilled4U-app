@@ -36,18 +36,80 @@ export default function BookingConfirmationScreen() {
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
   const { showIsland } = useDynamicIsland();
-  const { isAuthenticated, notifPrefs, updateNotifPrefs, payBookingEscrow } =
-    useMarketplace();
+  const {
+    isAuthenticated,
+    bookings,
+    notifPrefs,
+    updateNotifPrefs,
+    payBookingEscrow,
+    verifyBookingPayment,
+  } = useMarketplace();
   const { draft, pricing, confirmedBooking, setConfirmedBooking } = useBookingFlow();
 
   const [celebrateTick, setCelebrateTick] = useState(0);
   const [isRetryingPayment, setIsRetryingPayment] = useState(false);
+  const [isCheckingStatus, setIsCheckingStatus] = useState(false);
+
+  // Sync confirmedBooking paymentStatus automatically when live bookings query updates
+  useEffect(() => {
+    if (!confirmedBooking?.id) return;
+    const liveMatch = bookings.find((b) => b.id === confirmedBooking.id);
+    if (
+      liveMatch &&
+      liveMatch.paymentStatus &&
+      liveMatch.paymentStatus !== confirmedBooking.paymentStatus
+    ) {
+      setConfirmedBooking({
+        ...confirmedBooking,
+        paymentStatus: liveMatch.paymentStatus,
+        status: liveMatch.status,
+      });
+    }
+  }, [bookings, confirmedBooking, setConfirmedBooking]);
 
   const isPaymentPending = Boolean(
     isAuthenticated &&
       confirmedBooking?.isLiveApi &&
       confirmedBooking.paymentStatus === "unpaid"
   );
+
+  const handleCheckPaymentStatus = async () => {
+    if (!confirmedBooking || isCheckingStatus) return;
+    setIsCheckingStatus(true);
+    try {
+      const res = await verifyBookingPayment(confirmedBooking.id);
+      if (res.isPaid) {
+        setConfirmedBooking({
+          ...confirmedBooking,
+          paymentStatus: "escrowed",
+        });
+        setCelebrateTick((t) => t + 1);
+        showIsland({
+          title: "Escrow Payment Confirmed!",
+          subtitle: `${draft.artisan.name} is locked in & protected`,
+          tone: "reward",
+        });
+      } else {
+        showIsland({
+          title: "Still Awaiting Confirmation",
+          subtitle:
+            "If you just paid via bank transfer, wait a moment and tap Check Status again.",
+          tone: "info",
+        });
+      }
+    } catch (err) {
+      showIsland({
+        title: "Verification Notice",
+        subtitle:
+          err instanceof Error
+            ? err.message
+            : "Could not verify payment status right now.",
+        tone: "warning",
+      });
+    } finally {
+      setIsCheckingStatus(false);
+    }
+  };
 
   const handleRetryPayment = async () => {
     if (!confirmedBooking || isRetryingPayment) return;
@@ -348,16 +410,27 @@ export default function BookingConfirmationScreen() {
       {/* Pinned Safe-Area Glossy Bottom Dock */}
       <View style={[styles.bottomDock, { paddingBottom: bottomSafePad }]}>
         {isPaymentPending ? (
-          <GlossyButton
-            title="Complete Payment Now"
-            variant="blue"
-            size="lg"
-            loading={isRetryingPayment}
-            leftIcon="card-outline"
-            rightIcon="arrow-forward"
-            onPress={handleRetryPayment}
-            style={{ marginBottom: 10 }}
-          />
+          <>
+            <GlossyButton
+              title="Complete Payment Now"
+              variant="blue"
+              size="lg"
+              loading={isRetryingPayment}
+              leftIcon="card-outline"
+              rightIcon="arrow-forward"
+              onPress={handleRetryPayment}
+              style={{ marginBottom: 10 }}
+            />
+            <GlossyButton
+              title="I've Paid — Check Status"
+              variant="whiteBlue"
+              size="md"
+              loading={isCheckingStatus}
+              leftIcon="refresh-outline"
+              onPress={handleCheckPaymentStatus}
+              style={{ marginBottom: 10 }}
+            />
+          </>
         ) : (
           <GlossyButton
             title="Track Artisan Live"

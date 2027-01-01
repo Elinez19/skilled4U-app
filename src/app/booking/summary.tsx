@@ -31,7 +31,7 @@ import {
   BookingPaymentMethod,
   useBookingFlow,
 } from "../../context/BookingFlowContext";
-import { useMarketplace } from "../../context/MarketplaceContext";
+import { LiveBooking, useMarketplace } from "../../context/MarketplaceContext";
 import { ApiError } from "../../lib/apiClient";
 import { useDynamicIsland } from "../../motion/DynamicIslandContext";
 import { playMotionSound } from "../../motion/sounds";
@@ -67,6 +67,10 @@ export default function BookingSummaryScreen() {
     AlternativeArtisanSuggestion[]
   >([]);
   const isSubmittingRef = useRef(false);
+  const createdBookingRef = useRef<{
+    idempotencyKey: string;
+    booking: LiveBooking;
+  } | null>(null);
 
   const handleApplyCustomPromo = () => {
     const code = customPromo.trim().toUpperCase();
@@ -127,32 +131,40 @@ export default function BookingSummaryScreen() {
           ? null
           : draft.promoCode;
 
-      const created = await createBookingAsync({
-        artisanId: draft.artisan.id,
-        categoryId: draft.artisan.categoryId || null,
-        service:
-          draft.selectedSubServices[0] ||
-          draft.serviceTitle ||
-          draft.artisan.trade,
-        artisanName: draft.artisan.name,
-        artisanTrade: draft.artisan.trade,
-        dateTime:
-          draft.mode === "express"
-            ? `Today • ${draft.timeSlot}`
-            : `${draft.dateLabel} • ${draft.timeSlot}`,
-        bookingMode: draft.mode,
-        scheduledDate: draft.dateISO,
-        scheduledTime: draft.timeSlot,
-        bringMaterials: draft.bringMaterials,
-        promoCode: effectivePromoCode,
+      const created =
+        createdBookingRef.current?.idempotencyKey === draft.idempotencyKey
+          ? createdBookingRef.current.booking
+          : await createBookingAsync({
+              artisanId: draft.artisan.id,
+              categoryId: draft.artisan.categoryId || null,
+              service:
+                draft.selectedSubServices[0] ||
+                draft.serviceTitle ||
+                draft.artisan.trade,
+              artisanName: draft.artisan.name,
+              artisanTrade: draft.artisan.trade,
+              dateTime:
+                draft.mode === "express"
+                  ? `Today • ${draft.timeSlot}`
+                  : `${draft.dateLabel} • ${draft.timeSlot}`,
+              bookingMode: draft.mode,
+              scheduledDate: draft.dateISO,
+              scheduledTime: draft.timeSlot,
+              bringMaterials: draft.bringMaterials,
+              promoCode: effectivePromoCode,
+              idempotencyKey: draft.idempotencyKey,
+              expectedTotal: pricing.totalAmount,
+              clientPhone: draft.contactPhone,
+              priceNumeric: pricing.totalAmount,
+              address: draft.address,
+              notes: compiledNotes,
+              paymentMethod: draft.paymentMethod,
+            });
+
+      createdBookingRef.current = {
         idempotencyKey: draft.idempotencyKey,
-        expectedTotal: pricing.totalAmount,
-        clientPhone: draft.contactPhone,
-        priceNumeric: pricing.totalAmount,
-        address: draft.address,
-        notes: compiledNotes,
-        paymentMethod: draft.paymentMethod,
-      });
+        booking: created,
+      };
 
       let finalPaymentStatus = created.paymentStatus;
       if (

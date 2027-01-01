@@ -35,24 +35,31 @@ export function BookingSummaryModal({
     payBookingEscrow,
   } = useMarketplace();
   const [paymentMethod, setPaymentMethod] = useState("card");
-  const [promoCode, setPromoCode] = useState("FIRSTFIX20");
+  const [promoCode, setPromoCode] = useState("NONE");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   if (!data) return null;
 
-  const basePriceNum =
-    parseInt(data.artisan.hourlyRate.replace(/[^0-9]/g, ""), 10) || 15000;
+  const basePriceNum = Math.max(
+    5000,
+    parseInt(data.artisan.hourlyRate.replace(/[^0-9]/g, ""), 10) || 15000
+  );
   const diagnosticFee = 1500;
-  const platformFee = 500;
   const promoDiscount = PROMO_DISCOUNTS[promoCode] ?? 0;
   const totalAmount = Math.max(
     5000,
-    basePriceNum + diagnosticFee + platformFee - promoDiscount
+    basePriceNum + diagnosticFee - promoDiscount
   );
 
   const handleConfirm = async () => {
     if (isSubmitting) return;
+    if (isAuthenticated && paymentMethod === "wallet") {
+      setSubmitError(
+        "Direct wallet debit is coming soon. Please select Debit / Credit Card or Bank Transfer."
+      );
+      return;
+    }
     setIsSubmitting(true);
     setSubmitError(null);
 
@@ -64,9 +71,12 @@ export function BookingSummaryModal({
         artisanName: data.artisan.name,
         artisanTrade: data.artisan.trade,
         dateTime: `${data.dateLabel} • ${data.timeSlot}`,
+        bookingMode: "scheduled",
         scheduledDate:
           data.dateISO || new Date().toISOString().split("T")[0],
         scheduledTime: data.timeSlot,
+        promoCode: promoCode === "NONE" ? null : promoCode,
+        expectedTotal: totalAmount,
         priceNumeric: totalAmount,
         address: data.address,
         notes: data.notes,
@@ -78,10 +88,16 @@ export function BookingSummaryModal({
         created.isLiveApi &&
         (paymentMethod === "card" || paymentMethod === "bank_transfer")
       ) {
-        await payBookingEscrow(
+        const payRes = await payBookingEscrow(
           created.id,
           paymentMethod === "bank_transfer" ? "bank_transfer" : "card"
         );
+        if (!payRes.isPaid) {
+          setSubmitError(
+            "Booking slot reserved, but escrow payment is still pending. Complete checkout from My Bookings."
+          );
+          return;
+        }
       }
 
       onBookingConfirmed();
@@ -151,12 +167,16 @@ export function BookingSummaryModal({
             subtitle: "Pay via instant Nigerian bank transfer",
             icon: "business-outline",
           },
-          {
-            id: "wallet",
-            label: "Skilled4U Wallet",
-            subtitle: `Available balance: ₦${customerBalance.toLocaleString()}`,
-            icon: "wallet-outline",
-          },
+          ...(!isAuthenticated
+            ? [
+                {
+                  id: "wallet",
+                  label: "Demo Wallet",
+                  subtitle: `Available balance: ₦${customerBalance.toLocaleString()}`,
+                  icon: "wallet-outline" as const,
+                },
+              ]
+            : []),
         ]}
       />
 
@@ -204,8 +224,8 @@ export function BookingSummaryModal({
           <Text style={styles.rowVal}>₦{diagnosticFee.toLocaleString()}</Text>
         </View>
         <View style={styles.rowBetween}>
-          <Text style={styles.rowMuted}>Payment Protection Fee</Text>
-          <Text style={styles.rowVal}>₦{platformFee.toLocaleString()}</Text>
+          <Text style={styles.rowMuted}>Escrow Protection</Text>
+          <Text style={styles.rowVal}>Included</Text>
         </View>
         {promoDiscount > 0 ? (
           <View style={styles.rowBetween}>

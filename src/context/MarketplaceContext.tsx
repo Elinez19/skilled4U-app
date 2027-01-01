@@ -33,6 +33,7 @@ import {
   useInitializePaymentMutation,
   usePayments,
   useReleaseEscrowMutation,
+  useVerifyPaymentMutation,
 } from "../hooks/usePayments";
 import {
   useCreateReviewMutation,
@@ -250,6 +251,12 @@ interface MarketplaceContextValue {
     isPaid: boolean;
     status: string;
     checkoutUrl?: string;
+    wasCancelled?: boolean;
+  }>;
+  verifyBookingPayment: (paymentIdOrBookingId: string) => Promise<{
+    paymentId: string;
+    isPaid: boolean;
+    status: string;
   }>;
   releaseBookingEscrow: (paymentId: string) => Promise<void>;
   submitBookingReview: (input: CreateReviewPayload) => Promise<void>;
@@ -638,6 +645,7 @@ export function MarketplaceProvider({
   const updateBookingMutation = useUpdateBookingStatusMutation();
   const verifyBookingPinMutation = useVerifyBookingPinMutation();
   const initPaymentMutation = useInitializePaymentMutation();
+  const verifyPaymentMutation = useVerifyPaymentMutation();
   const releaseEscrowMutation = useReleaseEscrowMutation();
   const createReviewMutation = useCreateReviewMutation();
   const updateReviewMutation = useUpdateReviewMutation();
@@ -1244,9 +1252,22 @@ export function MarketplaceProvider({
         isPaid: res.isPaid,
         status: res.verifiedPayment?.status || res.data.status,
         checkoutUrl: res.checkout?.checkoutUrl,
+        wasCancelled: res.wasCancelled,
       };
     },
     [initPaymentMutation]
+  );
+
+  const verifyBookingPayment = useCallback(
+    async (paymentIdOrBookingId: string) => {
+      const res = await verifyPaymentMutation.mutateAsync(paymentIdOrBookingId);
+      return {
+        paymentId: res.payment.id,
+        isPaid: res.isPaid,
+        status: res.payment.status,
+      };
+    },
+    [verifyPaymentMutation]
   );
 
   const releaseBookingEscrow = useCallback(
@@ -1560,6 +1581,7 @@ export function MarketplaceProvider({
         verifyBookingPinAsync,
         cancelBooking,
         payBookingEscrow,
+        verifyBookingPayment,
         releaseBookingEscrow,
         submitBookingReview,
         updateBookingReview,

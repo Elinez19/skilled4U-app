@@ -27,6 +27,7 @@ const CUSTOMER_MENU_ITEMS = [
 ];
 
 const ARTISAN_MENU_ITEMS = [
+  { id: "wallet", title: "Payouts & Earnings", icon: "wallet-outline" as const },
   { id: "reviews", title: "Ratings & Reviews", icon: "star-outline" as const },
   { id: "edit-profile", title: "Edit Profile", icon: "create-outline" as const },
   { id: "skills", title: "Skills & Experience", icon: "construct-outline" as const },
@@ -43,6 +44,7 @@ export default function AccountScreen() {
   const { enabled: soundsEnabled, toggle: toggleSounds } = useMotionSounds();
   const {
     isAuthenticated,
+    isArtisanVerified,
     authUser: liveAuthUser,
     artisanProfile,
     role,
@@ -56,6 +58,22 @@ export default function AccountScreen() {
   const displayName = liveAuthUser?.name || userName;
   const displayEmail = liveAuthUser?.email || userEmail;
   const craftLabel = artisanProfile?.trade || "Master Plumber";
+  const artisanKycStatus = artisanProfile?.kycStatus;
+  const artisanNeedsKycAction =
+    artisanKycStatus === "rejected" ||
+    artisanKycStatus === "resubmission_required" ||
+    artisanKycStatus === "reverification_required";
+  const artisanBadgeLabel = !isAuthenticated || isArtisanVerified
+    ? `${(artisanProfile?.rating ?? 5.0).toFixed(1)}★ (${artisanProfile?.reviewsCount ?? 0}) · Verified Pro`
+    : artisanNeedsKycAction
+      ? "Action Required · Update KYC"
+      : "Pending Admin Approval";
+  const artisanBadgeIcon: keyof typeof Ionicons.glyphMap =
+    !isAuthenticated || isArtisanVerified
+      ? "checkmark-circle"
+      : artisanNeedsKycAction
+        ? "alert-circle"
+        : "time-outline";
 
   const [showNotifPrefs, setShowNotifPrefs] = useState(false);
 
@@ -162,12 +180,14 @@ export default function AccountScreen() {
           <Text style={styles.pageTitle}>Profile</Text>
         </View>
 
-        <Pressable onPress={handleToggleRole} style={styles.roleSwitchPill}>
-          <Ionicons name="swap-horizontal" size={14} color={colors.brand.royal} />
-          <Text style={styles.roleSwitchText}>
-            {role === "artisan" ? "Artisan" : "Client"}
-          </Text>
-        </Pressable>
+        {!isAuthenticated ? (
+          <Pressable onPress={handleToggleRole} style={styles.roleSwitchPill}>
+            <Ionicons name="swap-horizontal" size={14} color={colors.brand.royal} />
+            <Text style={styles.roleSwitchText}>
+              {role === "artisan" ? "Artisan" : "Client"}
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
 
       <ScrollView
@@ -209,11 +229,13 @@ export default function AccountScreen() {
 
             <View className="flex-row items-center mt-2">
               <View style={styles.verifiedGlassPill}>
-                <Ionicons name="checkmark-circle" size={13} color="#FFFFFF" />
-                <Text style={styles.verifiedGlassText}>
-                  {role === "artisan"
-                    ? `${(artisanProfile?.rating ?? 5.0).toFixed(1)}★ (${artisanProfile?.reviewsCount ?? 0}) · Verified Pro`
-                    : "Verified Member"}
+                <Ionicons
+                  name={role === "artisan" ? artisanBadgeIcon : "checkmark-circle"}
+                  size={13}
+                  color="#FFFFFF"
+                />
+                <Text style={styles.verifiedGlassText} numberOfLines={1}>
+                  {role === "artisan" ? artisanBadgeLabel : "Verified Member"}
                 </Text>
               </View>
             </View>
@@ -243,7 +265,7 @@ export default function AccountScreen() {
           style={{ marginBottom: 12 }}
           contentStyle={styles.menuRow}
         >
-          <View className="flex-row items-center">
+          <View className="flex-row items-center flex-1 mr-3">
             <View style={styles.menuIconWrap}>
               <Ionicons
                 name={soundsEnabled ? "volume-high-outline" : "volume-mute-outline"}
@@ -251,14 +273,17 @@ export default function AccountScreen() {
                 color={colors.brand.royal}
               />
             </View>
-            <View>
-              <Text style={styles.menuTitle}>Motion Sounds</Text>
+            <View className="flex-1 min-w-0">
+              <Text style={styles.menuTitle} numberOfLines={1}>
+                Motion Sounds
+              </Text>
               <Text
                 style={{
                   fontFamily: "Poppins-Regular",
                   fontSize: 11.5,
                   color: colors.brand.slate,
                 }}
+                numberOfLines={1}
               >
                 Tactile audio feedback for animations
               </Text>
@@ -297,7 +322,7 @@ export default function AccountScreen() {
               style={{ marginBottom: 10 }}
               contentStyle={styles.menuRow}
             >
-              <View className="flex-row items-center">
+              <View className="flex-row items-center flex-1 mr-3">
                 <View style={styles.menuIconWrap}>
                   <Ionicons
                     name={item.icon}
@@ -305,7 +330,9 @@ export default function AccountScreen() {
                     color={colors.brand.royal}
                   />
                 </View>
-                <Text style={styles.menuTitle}>{item.title}</Text>
+                <Text style={styles.menuTitle} numberOfLines={1}>
+                  {item.title}
+                </Text>
               </View>
               <Ionicons
                 name="chevron-forward"
@@ -418,12 +445,14 @@ const styles = StyleSheet.create({
   verifiedGlassPill: {
     flexDirection: "row",
     alignItems: "center",
+    maxWidth: "100%",
     backgroundColor: "rgba(255,255,255,0.2)",
     paddingHorizontal: 10,
     paddingVertical: 3,
     borderRadius: 999,
   },
   verifiedGlassText: {
+    flexShrink: 1,
     fontFamily: "Poppins-SemiBold",
     fontSize: 11,
     color: "#FFFFFF",
@@ -454,6 +483,7 @@ const styles = StyleSheet.create({
     marginRight: 13,
   },
   menuTitle: {
+    flexShrink: 1,
     fontFamily: "Poppins-SemiBold",
     fontSize: 14.5,
     color: colors.brand.ink,

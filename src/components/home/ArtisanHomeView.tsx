@@ -3,6 +3,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import React, { useMemo, useState } from "react";
 import {
+  ActivityIndicator,
   Image,
   Pressable,
   ScrollView,
@@ -226,21 +227,62 @@ export function ArtisanHomeView({
     return ARTISAN_JOB_REQUESTS;
   }, [isAuthenticated, livePostingsQuery.data]);
 
+  const hasActiveLeadFilter =
+    leadFilter !== "See All" ||
+    searchQuery.trim().length > 0 ||
+    filters.maxDistanceKm !== DEFAULT_SMART_FILTERS.maxDistanceKm ||
+    filters.maxBudget !== DEFAULT_SMART_FILTERS.maxBudget ||
+    filters.minRating !== DEFAULT_SMART_FILTERS.minRating;
+
+  const resetLeadFilters = () => {
+    triggerSelectionHaptic();
+    setLeadFilter("See All");
+    setSearchQuery("");
+    setFilters(DEFAULT_SMART_FILTERS);
+  };
+
   const filteredLeads = useMemo(() => {
     return sourceLeads.filter((job) => {
+      const q = searchQuery.trim().toLowerCase();
       const matchesSearch =
-        !searchQuery.trim() ||
-        job.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        job.serviceType.toLowerCase().includes(searchQuery.toLowerCase());
+        !q ||
+        job.title.toLowerCase().includes(q) ||
+        job.serviceType.toLowerCase().includes(q) ||
+        job.client.name.toLowerCase().includes(q);
+      const distKm = parseFloat(job.distance);
+      const hasNumericDist = Number.isFinite(distKm);
       const matchesTab =
         leadFilter === "See All" ||
         (leadFilter === "High Pay" && job.budgetNumeric >= 15000) ||
-        (leadFilter === "Nearby" && parseFloat(job.distance) <= 2.5) ||
+        (leadFilter === "Nearby" && (!hasNumericDist || distKm <= 2.5)) ||
         leadFilter === "Urgent" ||
         leadFilter === "Scheduled";
-      return matchesSearch && matchesTab;
+      const matchesSmartDistance =
+        filters.maxDistanceKm === DEFAULT_SMART_FILTERS.maxDistanceKm ||
+        !hasNumericDist ||
+        distKm <= filters.maxDistanceKm;
+      const matchesSmartBudget =
+        filters.maxBudget === DEFAULT_SMART_FILTERS.maxBudget ||
+        job.budgetNumeric <= filters.maxBudget;
+      const matchesSmartRating =
+        filters.minRating === DEFAULT_SMART_FILTERS.minRating ||
+        job.client.rating >= filters.minRating;
+      return (
+        matchesSearch &&
+        matchesTab &&
+        matchesSmartDistance &&
+        matchesSmartBudget &&
+        matchesSmartRating
+      );
     });
-  }, [leadFilter, searchQuery, sourceLeads]);
+  }, [
+    filters.maxBudget,
+    filters.maxDistanceKm,
+    filters.minRating,
+    leadFilter,
+    searchQuery,
+    sourceLeads,
+  ]);
 
   const unreadCount = notifications.filter((n) => n.timeGroup === "new").length;
 
@@ -264,7 +306,7 @@ export function ArtisanHomeView({
   };
 
   return (
-    <View className="flex-1">
+    <View style={styles.container}>
       <CelebrationBurst triggerKey={celebrateTick} />
 
       {/* ============================================================
@@ -312,7 +354,7 @@ export function ArtisanHomeView({
               style={{ marginLeft: 3 }}
             />
           </View>
-          <View className="flex-row items-center mt-0.5">
+          <View style={styles.locationValueRow}>
             <Ionicons name="location" size={14} color={colors.brand.royal} />
             <Text style={styles.locationValue} numberOfLines={1}>
               {locationTitle || "Wuye, Abuja (5 km)"}
@@ -419,7 +461,7 @@ export function ArtisanHomeView({
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.utilityStrip}
-        style={{ marginBottom: 14 }}
+        style={styles.utilityScroll}
       >
         <Pressable
           disabled={isTogglingOnline}
@@ -838,7 +880,7 @@ export function ArtisanHomeView({
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.filterPillsRow}
-        style={{ marginBottom: 20 }}
+        style={styles.filterPillsScroll}
       >
         {LEAD_FILTERS.map((tab) => {
           const active = leadFilter === tab;
@@ -885,13 +927,71 @@ export function ArtisanHomeView({
         </Pressable>
       </View>
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.carouselGap}
-        style={{ marginBottom: 22 }}
-      >
-        {filteredLeads.map((job, idx) => {
+      {isAuthenticated &&
+      livePostingsQuery.isLoading &&
+      sourceLeads.length === 0 ? (
+        <GlossyCard
+          variant="white"
+          borderRadius={24}
+          style={{ marginBottom: 22 }}
+          contentStyle={styles.leadsStateCard}
+        >
+          <ActivityIndicator size="small" color={colors.brand.royal} />
+          <Text style={styles.leadsStateSub}>Finding nearby job leads...</Text>
+        </GlossyCard>
+      ) : filteredLeads.length === 0 ? (
+        <GlossyCard
+          variant="white"
+          borderRadius={24}
+          style={{ marginBottom: 22 }}
+          contentStyle={styles.leadsStateCard}
+        >
+          <View style={styles.leadsEmptyIcon}>
+            <Ionicons
+              name={hasActiveLeadFilter ? "filter-outline" : "briefcase-outline"}
+              size={24}
+              color={colors.brand.royal}
+            />
+          </View>
+          <Text style={styles.leadsStateTitle}>
+            {hasActiveLeadFilter
+              ? "No matching job leads"
+              : "No nearby job leads yet"}
+          </Text>
+          <Text style={styles.leadsStateSub}>
+            {hasActiveLeadFilter
+              ? "Try clearing your search or filter selections to see all open requests."
+              : "Stay online or open Live Job Radar to catch incoming client requests in your area."}
+          </Text>
+          <View style={{ width: "100%", marginTop: 14 }}>
+            <GlossyButton
+              title={
+                hasActiveLeadFilter ? "Reset Filters" : "Open Live Job Radar"
+              }
+              variant={hasActiveLeadFilter ? "whiteBlue" : "blue"}
+              size="sm"
+              rightIcon={
+                hasActiveLeadFilter ? "refresh-outline" : "radio-outline"
+              }
+              onPress={() => {
+                if (hasActiveLeadFilter) {
+                  resetLeadFilters();
+                } else {
+                  playMotionSound("whoosh");
+                  router.push("/job-radar" as any);
+                }
+              }}
+            />
+          </View>
+        </GlossyCard>
+      ) : (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.carouselGap}
+          style={styles.carouselScroll}
+        >
+          {filteredLeads.map((job, idx) => {
           const isPrimary = idx === 0;
           const saved = isJobSaved(job.id);
           const isApplied = appliedJobIds.includes(job.id);
@@ -1011,86 +1111,91 @@ export function ArtisanHomeView({
               </View>
             </Pressable>
           );
-        })}
-      </ScrollView>
+          })}
+        </ScrollView>
+      )}
 
       {/* ============================================================
           5. LATEST POSTS (Image 2 Left)
          ============================================================ */}
-      <View className="flex-row items-center justify-between mb-3">
-        <Text style={styles.sectionTitle}>Latest Post</Text>
-        <Pressable
-          onPress={() => {
-            playMotionSound("tap");
-            router.push("/available-jobs" as any);
-          }}
-        >
-          <Text style={styles.seeAllText}>See all »</Text>
-        </Pressable>
-      </View>
-
-      <View className="mb-4">
-        {filteredLeads.slice(1).map((job) => {
-          const saved = isJobSaved(job.id);
-          return (
-            <GlossyCard
-              key={job.id}
-              variant="white"
-              borderRadius={24}
+      {filteredLeads.length > 1 ? (
+        <>
+          <View className="flex-row items-center justify-between mb-3">
+            <Text style={styles.sectionTitle}>Latest Post</Text>
+            <Pressable
               onPress={() => {
-                playMotionSound("whoosh");
-                router.push(`/job/${job.id}` as any);
+                playMotionSound("tap");
+                router.push("/available-jobs" as any);
               }}
-              style={{ marginBottom: 11 }}
-              contentStyle={{ padding: 15 }}
             >
-              <View className="flex-row items-center justify-between mb-2">
-                <View className="flex-row items-center flex-1 mr-2">
-                  <Image
-                    source={job.image}
-                    style={styles.latestImg}
-                    resizeMode="cover"
-                  />
-                  <View className="ml-2.5 flex-1">
-                    <Text style={styles.latestClient}>{job.client.name}</Text>
-                    <View className="flex-row items-center">
-                      <Text style={styles.latestLoc}>{job.distance}</Text>
-                      <Ionicons
-                        name="checkmark-circle"
-                        size={12}
-                        color={colors.semantic.success}
-                        style={{ marginLeft: 5, marginRight: 2 }}
+              <Text style={styles.seeAllText}>See all »</Text>
+            </Pressable>
+          </View>
+
+          <View className="mb-4">
+            {filteredLeads.slice(1).map((job) => {
+              const saved = isJobSaved(job.id);
+              return (
+                <GlossyCard
+                  key={job.id}
+                  variant="white"
+                  borderRadius={24}
+                  onPress={() => {
+                    playMotionSound("whoosh");
+                    router.push(`/job/${job.id}` as any);
+                  }}
+                  style={{ marginBottom: 11 }}
+                  contentStyle={{ padding: 15 }}
+                >
+                  <View className="flex-row items-center justify-between mb-2">
+                    <View className="flex-row items-center flex-1 mr-2">
+                      <Image
+                        source={job.image}
+                        style={styles.latestImg}
+                        resizeMode="cover"
                       />
-                      <Text style={styles.trustedLabel}>Trusted</Text>
+                      <View className="ml-2.5 flex-1">
+                        <Text style={styles.latestClient}>{job.client.name}</Text>
+                        <View className="flex-row items-center">
+                          <Text style={styles.latestLoc}>{job.distance}</Text>
+                          <Ionicons
+                            name="checkmark-circle"
+                            size={12}
+                            color={colors.semantic.success}
+                            style={{ marginLeft: 5, marginRight: 2 }}
+                          />
+                          <Text style={styles.trustedLabel}>Trusted</Text>
+                        </View>
+                      </View>
                     </View>
+
+                    <Pressable onPress={() => toggleSavedJob(job.id)} hitSlop={8}>
+                      <Ionicons
+                        name={saved ? "bookmark" : "bookmark-outline"}
+                        size={19}
+                        color={saved ? colors.brand.royal : colors.brand.muted}
+                      />
+                    </Pressable>
                   </View>
-                </View>
 
-                <Pressable onPress={() => toggleSavedJob(job.id)} hitSlop={8}>
-                  <Ionicons
-                    name={saved ? "bookmark" : "bookmark-outline"}
-                    size={19}
-                    color={saved ? colors.brand.royal : colors.brand.muted}
-                  />
-                </Pressable>
-              </View>
+                  <Text style={styles.latestTitle}>{job.title}</Text>
+                  <Text style={styles.latestPrice}>
+                    {job.budget} • {job.serviceType}
+                  </Text>
 
-              <Text style={styles.latestTitle}>{job.title}</Text>
-              <Text style={styles.latestPrice}>
-                {job.budget} • {job.serviceType}
-              </Text>
-
-              <View className="flex-row flex-wrap gap-2 mt-3">
-                {["Urgent", "On-Site", "Safe Pay"].map((tag) => (
-                  <View key={tag} style={styles.latestTag}>
-                    <Text style={styles.latestTagText}>{tag}</Text>
+                  <View className="flex-row flex-wrap gap-2 mt-3">
+                    {["Urgent", "On-Site", "Safe Pay"].map((tag) => (
+                      <View key={tag} style={styles.latestTag}>
+                        <Text style={styles.latestTagText}>{tag}</Text>
+                      </View>
+                    ))}
                   </View>
-                ))}
-              </View>
-            </GlossyCard>
-          );
-        })}
-      </View>
+                </GlossyCard>
+              );
+            })}
+          </View>
+        </>
+      ) : null}
         </>
       )}
 
@@ -1198,6 +1303,9 @@ export function ArtisanHomeView({
 }
 
 const styles = StyleSheet.create({
+  container: {
+    width: "100%",
+  },
   topBar: {
     flexDirection: "row",
     alignItems: "center",
@@ -1221,6 +1329,7 @@ const styles = StyleSheet.create({
   },
   locationCenter: {
     flex: 1,
+    minWidth: 0,
     alignItems: "center",
     paddingHorizontal: 10,
   },
@@ -1229,12 +1338,19 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     color: colors.brand.slate,
   },
+  locationValueRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 2,
+    maxWidth: "100%",
+  },
   locationValue: {
     fontFamily: "Poppins-SemiBold",
     fontSize: 13.5,
     color: colors.brand.ink,
     marginLeft: 4,
-    maxWidth: 190,
+    flexShrink: 1,
   },
   bellCircle: {
     width: 42,
@@ -1259,13 +1375,22 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: "#FFFFFF",
   },
+  utilityScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
+    marginBottom: 12,
+  },
   utilityStrip: {
+    alignItems: "center",
     gap: 8,
+    paddingVertical: 4,
     paddingRight: 8,
   },
   utilityChip: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
+    minHeight: 34,
     backgroundColor: "rgba(255,255,255,0.94)",
     borderRadius: 999,
     borderWidth: 1,
@@ -1278,10 +1403,13 @@ const styles = StyleSheet.create({
     fontFamily: "Poppins-SemiBold",
     fontSize: 11.5,
     color: colors.brand.ink,
+    includeFontPadding: false,
   },
   utilityChipBlue: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
+    minHeight: 34,
     backgroundColor: colors.brand.royal,
     borderRadius: 999,
     paddingHorizontal: 12,
@@ -1293,6 +1421,7 @@ const styles = StyleSheet.create({
     fontFamily: "Poppins-SemiBold",
     fontSize: 11.5,
     color: "#FFFFFF",
+    includeFontPadding: false,
   },
   // Reminder Card (Image 2 Left)
   reminderCard: {
@@ -1368,14 +1497,24 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  filterPillsScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
+    marginBottom: 16,
+  },
   filterPillsRow: {
+    alignItems: "center",
     gap: 8,
+    paddingVertical: 4,
     paddingRight: 8,
   },
   filterPill: {
+    minHeight: 36,
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: 999,
+    alignItems: "center",
+    justifyContent: "center",
     backgroundColor: "rgba(255,255,255,0.92)",
     borderWidth: 1,
     borderColor: colors.brand.iceBorder,
@@ -1389,6 +1528,7 @@ const styles = StyleSheet.create({
     fontFamily: "Poppins-SemiBold",
     fontSize: 12,
     color: colors.brand.slate,
+    includeFontPadding: false,
   },
   sectionTitle: {
     fontFamily: "Poppins-Bold",
@@ -1400,9 +1540,43 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     color: colors.brand.royal,
   },
+  carouselScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
+    marginBottom: 18,
+  },
   carouselGap: {
     gap: 13,
+    paddingVertical: 4,
     paddingRight: 8,
+  },
+  leadsStateCard: {
+    padding: 20,
+    alignItems: "center",
+  },
+  leadsEmptyIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 18,
+    backgroundColor: colors.brand.iceTint,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 10,
+  },
+  leadsStateTitle: {
+    fontFamily: "Poppins-Bold",
+    fontSize: 15.5,
+    color: colors.brand.ink,
+    textAlign: "center",
+    marginBottom: 4,
+  },
+  leadsStateSub: {
+    fontFamily: "Poppins-Regular",
+    fontSize: 12.5,
+    lineHeight: 19,
+    color: colors.brand.slate,
+    textAlign: "center",
+    marginTop: 4,
   },
   recCard: {
     width: 248,

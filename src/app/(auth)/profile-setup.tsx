@@ -894,6 +894,7 @@ export default function ProfileSetupScreen() {
                     <ScrollView
                       horizontal
                       showsHorizontalScrollIndicator={false}
+                      style={{ flexGrow: 0, flexShrink: 0 }}
                       contentContainerStyle={{ paddingTop: 10, gap: 10 }}
                     >
                       {portfolioPhotos.map((uri) => (

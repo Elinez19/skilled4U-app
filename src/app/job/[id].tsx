@@ -532,9 +532,16 @@ export default function JobDetailScreen() {
            ============================================================ */}
         <View style={styles.bodyPad}>
           <View style={styles.distanceActionRow}>
-            <View className="flex-row items-center">
+            <View className="flex-row items-center flex-1 min-w-0 mr-2.5">
               <Ionicons name="location" size={24} color={colors.brand.ink} />
-              <Text style={styles.distanceHero}>{job.distance}</Text>
+              <Text
+                style={styles.distanceHero}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.78}
+              >
+                {job.distance}
+              </Text>
             </View>
 
             <GlossySplitDropdown
@@ -702,7 +709,7 @@ export default function JobDetailScreen() {
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.thumbStrip}
-            style={{ marginBottom: 22 }}
+            style={styles.horizontalStrip}
           >
             {gallery.map((img, idx) => {
               const active = idx === selectedMediaIdx;
@@ -742,8 +749,8 @@ export default function JobDetailScreen() {
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ gap: 10, paddingRight: 8 }}
-            style={{ marginBottom: 22 }}
+            contentContainerStyle={styles.specStrip}
+            style={styles.horizontalStrip}
           >
             {specTiles.map((tile) => (
               <View key={tile.label} style={styles.facilityTile}>
@@ -1317,7 +1324,13 @@ export default function JobDetailScreen() {
             <Text style={styles.bottomPriceEyebrow}>
               {isArtisan ? "Net Payout" : "Total Estimate"}
             </Text>
-            <Text style={styles.bottomPriceValue} numberOfLines={1}>
+            <Text
+              style={styles.bottomPriceValue}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+              maxFontSizeMultiplier={1.15}
+            >
               ₦{(isArtisan ? artisanNetPayout : customerTotal).toLocaleString()}
             </Text>
           </View>
@@ -1773,6 +1786,7 @@ const styles = StyleSheet.create({
     zIndex: 45,
   },
   distanceHero: {
+    flexShrink: 1,
     fontFamily: "Poppins-Bold",
     fontSize: 28,
     color: colors.brand.ink,
@@ -1802,8 +1816,19 @@ const styles = StyleSheet.create({
     fontFamily: "Poppins-Regular",
     color: colors.brand.slate,
   },
+  horizontalStrip: {
+    flexGrow: 0,
+    flexShrink: 0,
+    marginBottom: 18,
+  },
   thumbStrip: {
     gap: 10,
+    paddingVertical: 4,
+    paddingRight: 8,
+  },
+  specStrip: {
+    gap: 10,
+    paddingVertical: 4,
     paddingRight: 8,
   },
   thumbCard: {

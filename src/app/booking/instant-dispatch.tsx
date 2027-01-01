@@ -716,6 +716,29 @@ export default function InstantDispatchScreen() {
                   </Text>
                 </View>
               </View>
+
+              {dispatchError ? (
+                <View
+                  style={{
+                    marginBottom: 12,
+                    padding: 12,
+                    borderRadius: 16,
+                    backgroundColor: "#FEF2F2",
+                    borderWidth: 1,
+                    borderColor: "#FCA5A5",
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontFamily: "Poppins-Medium",
+                      fontSize: 12,
+                      color: "#B91C1C",
+                    }}
+                  >
+                    {dispatchError}
+                  </Text>
+                </View>
+              ) : null}
             </Animated.View>
           ) : stage === "exhausted" ? (
             <View style={styles.matchingStage}>

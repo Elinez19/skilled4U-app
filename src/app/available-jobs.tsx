@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import React, { useEffect, useMemo, useState } from "react";
 import {
+  ActivityIndicator,
   Image,
   Pressable,
   ScrollView,
@@ -275,7 +276,16 @@ export default function AvailableJobsScreen() {
           Open Requests ({filteredJobs.length})
         </Text>
 
-        {filteredJobs.length === 0 ? (
+        {isAuthenticated &&
+        livePostingsQuery.isLoading &&
+        sourceJobs.length === 0 ? (
+          <GlossyCard variant="white" borderRadius={26} contentStyle={styles.emptyBox}>
+            <ActivityIndicator size="large" color={colors.brand.royal} />
+            <Text style={[styles.emptySub, { marginTop: 12 }]}>
+              Loading open job requests near you...
+            </Text>
+          </GlossyCard>
+        ) : filteredJobs.length === 0 ? (
           <GlossyCard variant="white" borderRadius={26} contentStyle={styles.emptyBox}>
             <View style={styles.emptyIcon}>
               <Ionicons name="briefcase-outline" size={28} color={colors.brand.royal} />
@@ -328,11 +338,11 @@ export default function AvailableJobsScreen() {
                           {job.title}
                         </Text>
                       </View>
-                      <Text style={styles.jobBudget}>
-                        {job.budget}{" "}
-                        <Text style={styles.jobDistance}>
-                          • {job.distance} • {job.postedAgo}
-                        </Text>
+                      <Text style={styles.jobBudget} numberOfLines={1}>
+                        {job.budget}
+                      </Text>
+                      <Text style={styles.jobDistance} numberOfLines={1}>
+                        {job.distance} • {job.postedAgo}
                       </Text>
                       <View style={styles.clientMiniRow}>
                         <Image

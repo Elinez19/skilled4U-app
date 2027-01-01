@@ -536,12 +536,13 @@ export default function ArtisanJobRadarScreen() {
                       color={isOnline ? "#FFFFFF" : colors.brand.royal}
                     />
                   </View>
-                  <View className="flex-1">
+                  <View className="flex-1 min-w-0">
                     <Text
                       style={[
                         styles.dutyTitle,
                         !isOnline && { color: colors.brand.ink },
                       ]}
+                      numberOfLines={1}
                     >
                       {isOnline ? "You're Online for Jobs" : "You're Offline"}
                     </Text>
@@ -765,47 +766,50 @@ export default function ArtisanJobRadarScreen() {
             </Pressable>
           </View>
 
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.leadChipScroll}
-            style={{ marginBottom: 14 }}
-          >
-            {nearbyLeads.map((job) => {
-              const active = selectedJob ? job.id === selectedJob.id : false;
-              const applied = job.isQuoted ?? appliedJobIds.includes(job.id);
-              return (
-                <Pressable
-                  key={job.id}
-                  onPress={() => {
-                    triggerSelectionHaptic();
-                    playMotionSound("tick");
-                    setSelectedJobId(job.id);
-                  }}
-                  style={[styles.leadTab, active && styles.leadTabActive]}
-                >
-                  <Text
-                    style={[
-                      styles.leadTabTitle,
-                      active && { color: "#FFFFFF" },
-                    ]}
-                    numberOfLines={1}
+          {nearbyLeads.length > 0 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.leadChipScroll}
+              style={styles.leadChipScrollWrap}
+            >
+              {nearbyLeads.map((job) => {
+                const active = selectedJob ? job.id === selectedJob.id : false;
+                const applied = job.isQuoted ?? appliedJobIds.includes(job.id);
+                return (
+                  <Pressable
+                    key={job.id}
+                    onPress={() => {
+                      triggerSelectionHaptic();
+                      playMotionSound("tick");
+                      setSelectedJobId(job.id);
+                    }}
+                    style={[styles.leadTab, active && styles.leadTabActive]}
                   >
-                    {job.title}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.leadTabMeta,
-                      active && { color: "rgba(235, 245, 255, 0.92)" },
-                    ]}
-                  >
-                    {job.budget} • {job.distance}
-                    {applied ? " • Applied" : ""}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
+                    <Text
+                      style={[
+                        styles.leadTabTitle,
+                        active && { color: "#FFFFFF" },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {job.title}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.leadTabMeta,
+                        active && { color: "rgba(235, 245, 255, 0.92)" },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {job.budget} • {job.distance}
+                      {applied ? " • Applied" : ""}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          ) : null}
 
           {/* 5. Selected Lead Details Card */}
           {selectedJob ? (
@@ -857,14 +861,30 @@ export default function ArtisanJobRadarScreen() {
               </Text>
 
               <View style={styles.payoutStrip}>
-                <View>
-                  <Text style={styles.payoutLabel}>Client Budget</Text>
-                  <Text style={styles.payoutGross}>{selectedJob.budget}</Text>
+                <View style={styles.payoutCol}>
+                  <Text style={styles.payoutLabel} numberOfLines={1}>
+                    Client Budget
+                  </Text>
+                  <Text
+                    style={styles.payoutGross}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.78}
+                  >
+                    {selectedJob.budget}
+                  </Text>
                 </View>
                 <View style={styles.payoutDivider} />
-                <View>
-                  <Text style={styles.payoutLabel}>Est. Net Take-Home (90%)</Text>
-                  <Text style={styles.payoutNet}>
+                <View style={styles.payoutCol}>
+                  <Text style={styles.payoutLabel} numberOfLines={1}>
+                    Est. Net (90%)
+                  </Text>
+                  <Text
+                    style={styles.payoutNet}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.78}
+                  >
                     ₦{netTakeHome.toLocaleString()}
                   </Text>
                 </View>
@@ -1191,8 +1211,14 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.brand.royal,
   },
+  leadChipScrollWrap: {
+    flexGrow: 0,
+    flexShrink: 0,
+    marginBottom: 14,
+  },
   leadChipScroll: {
     gap: 9,
+    paddingVertical: 4,
     paddingRight: 8,
   },
   leadTab: {
@@ -1278,12 +1304,17 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: 8,
     backgroundColor: "#FFFFFF",
     borderRadius: 18,
     borderWidth: 1,
     borderColor: colors.brand.glassStroke,
     paddingHorizontal: 13,
     paddingVertical: 10,
+  },
+  payoutCol: {
+    flex: 1,
+    minWidth: 0,
   },
   payoutLabel: {
     fontFamily: "Poppins-Regular",
@@ -1300,6 +1331,7 @@ const styles = StyleSheet.create({
     width: 1,
     height: 26,
     backgroundColor: colors.brand.iceBorder,
+    flexShrink: 0,
   },
   payoutNet: {
     fontFamily: "Poppins-Bold",
@@ -1310,6 +1342,7 @@ const styles = StyleSheet.create({
   escrowPill: {
     flexDirection: "row",
     alignItems: "center",
+    flexShrink: 0,
     gap: 4,
     backgroundColor: colors.brand.iceTint,
     paddingHorizontal: 9,

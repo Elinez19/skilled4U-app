@@ -567,12 +567,45 @@ export default function BookingsScreen() {
               colors={[...gradients.glossyBlue]}
               style={styles.emptyIconCircle}
             >
-              <Ionicons name="calendar-outline" size={28} color="#FFFFFF" />
+              <Ionicons
+                name={role === "artisan" ? "briefcase-outline" : "calendar-outline"}
+                size={28}
+                color="#FFFFFF"
+              />
             </LinearGradient>
             <Text style={styles.emptyTitle}>No {activeTab.toLowerCase()} bookings</Text>
             <Text style={styles.emptySub}>
-              Tap below to create a quick service request or switch tabs.
+              {role === "artisan"
+                ? activeTab === "Upcoming"
+                  ? "Accepted client bookings and active jobs will appear here. Open Live Job Radar to find nearby requests."
+                  : `You have no ${activeTab.toLowerCase()} jobs yet.`
+                : activeTab === "Upcoming"
+                  ? "Book a verified pro near you or check another status tab."
+                  : `You have no ${activeTab.toLowerCase()} bookings yet.`}
             </Text>
+            {activeTab === "Upcoming" ? (
+              <View style={{ width: "100%", marginTop: 16 }}>
+                <GlossyButton
+                  title={
+                    role === "artisan"
+                      ? "Open Live Job Radar"
+                      : "Instant Pro Dispatch"
+                  }
+                  variant="blue"
+                  size="md"
+                  rightIcon={
+                    role === "artisan" ? "radio-outline" : "flash-outline"
+                  }
+                  onPress={() => {
+                    if (role === "artisan") {
+                      router.push("/job-radar" as any);
+                    } else {
+                      router.push("/booking/instant-dispatch" as any);
+                    }
+                  }}
+                />
+              </View>
+            ) : null}
           </GlossyCard>
         ) : surface === "deck" ? (
           <InteractiveDeck
@@ -760,7 +793,13 @@ export default function BookingsScreen() {
                             }
                           />
                         </View>
-                        <Text style={styles.miniThumbPrice} numberOfLines={1}>
+                        <Text
+                          style={styles.miniThumbPrice}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit
+                          minimumFontScale={0.75}
+                          maxFontSizeMultiplier={1.1}
+                        >
                           {isDone ? "✓ Done" : it.amountLabel}
                         </Text>
                       </Pressable>
