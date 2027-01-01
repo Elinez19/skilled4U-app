@@ -171,6 +171,20 @@ export function useInitializePaymentMutation() {
             wasCancelled: false,
           };
         }
+        if (
+          err instanceof ApiError &&
+          (err.code === "PAYMENT_GATEWAY_NOT_CONFIGURED" || err.status === 503)
+        ) {
+          if (__DEV__) {
+            console.warn("[Payments] Gateway unavailable:", err.message);
+          }
+          throw new ApiError(
+            "Payment checkout is temporarily unavailable. Please try again shortly.",
+            err.status,
+            err.code,
+            err.details
+          );
+        }
         throw err;
       }
 
